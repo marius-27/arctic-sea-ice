@@ -77,6 +77,13 @@ def test_sea_ice_index_settings() -> None:
     assert index.minimum_window_days == 5
 
 
+def test_series_comparison_is_fixed_in_advance() -> None:
+    comparison = load_benchmarks(CONFIG).comparison
+
+    assert comparison.months == (3, 9)
+    assert comparison.trend_period == (1979, 2024)
+
+
 def test_unknown_value_id() -> None:
     with pytest.raises(BenchmarkError, match="No published value"):
         load_benchmarks(CONFIG).get("nsidc_minimum_1066")
@@ -99,7 +106,9 @@ def _write_config(tmp_path: Path, change) -> Path:
         (lambda raw: raw["published"][1].update(id="nsidc_minimum_2026"), "ids must be unique"),
         (lambda raw: raw["published"][0].update(date="12.09.2026"), "expected a date"),
         (lambda raw: raw["sea_ice_index"].pop("doi"), r"missing \['doi'\]"),
-        (lambda raw: raw.pop("published"), "expected 'sea_ice_index' and 'published'"),
+        (lambda raw: raw.pop("published"), "expected 'sea_ice_index', 'comparison'"),
+        (lambda raw: raw["comparison"].update(months=[13]), "months must be 1-12"),
+        (lambda raw: raw["comparison"].update(trend_period=[2024, 1979]), "trend_period"),
     ],
 )
 def test_invalid_configurations_are_rejected(tmp_path: Path, change, message: str) -> None:

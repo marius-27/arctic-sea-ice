@@ -110,8 +110,17 @@ class SeaIceIndex:
 
 
 @dataclass(frozen=True)
+class SeriesComparison:
+    """Year-by-year comparison with the Sea Ice Index, fixed in advance."""
+
+    months: tuple[int, ...]
+    trend_period: tuple[int, int]
+
+
+@dataclass(frozen=True)
 class Benchmarks:
     sea_ice_index: SeaIceIndex
+    comparison: SeriesComparison
     published: tuple[PublishedValue, ...] = field(default_factory=tuple)
 
     def get(self, identifier: str) -> PublishedValue:
@@ -171,8 +180,14 @@ def _published(raw: Any) -> PublishedValue:
 
 def load_benchmarks(path: Path = DEFAULT_BENCHMARKS_PATH) -> Benchmarks:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or "sea_ice_index" not in raw or "published" not in raw:
-        raise BenchmarkError(f"{path}: expected 'sea_ice_index' and 'published'")
+    if not isinstance(raw, dict) or not {"sea_ice_index", "comparison", "published"} <= raw.keys():
+        raise BenchmarkError(f"{path}: expected 'sea_ice_index', 'comparison' and 'published'")
+    months = tuple(int(month) for month in raw["comparison"]["months"])
+    period = tuple(int(year) for year in raw["comparison"]["trend_period"])
+    if not months or any(not 1 <= month <= 12 for month in months):
+        raise BenchmarkError(f"{path}: comparison months must be 1-12")
+    if len(period) != 2 or period[1] <= period[0]:
+        raise BenchmarkError(f"{path}: trend_period must be [first year, last year]")
     index = raw["sea_ice_index"]
     missing = sorted(_INDEX_FIELDS - index.keys())
     if missing:
@@ -193,6 +208,7 @@ def load_benchmarks(path: Path = DEFAULT_BENCHMARKS_PATH) -> Benchmarks:
             area_minimum_concentration=float(index["area_minimum_concentration"]),
             minimum_window_days=int(index["minimum_window_days"]),
         ),
+        comparison=SeriesComparison(months=months, trend_period=(period[0], period[1])),
         published=published,
     )
 

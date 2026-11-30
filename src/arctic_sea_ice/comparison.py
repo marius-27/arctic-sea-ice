@@ -200,8 +200,6 @@ def _result(value: PublishedValue, status: str, **fields: Any) -> Comparison:
 
 
 def _indicator_problems(value: PublishedValue, own: OwnResults, index: SeaIceIndex) -> list[str]:
-    if value.indicator not in own.daily:
-        return [f"indicator {value.indicator!r} is not computed"]
     if (
         value.indicator == "area"
         and own.area_minimum_concentration != index.area_minimum_concentration
@@ -318,7 +316,6 @@ def _compare_definition(value: PublishedValue, own: OwnResults, index: SeaIceInd
         return _result(
             value,
             BLOCKED,
-            own=own.extent_threshold,
             reasons=(
                 f"extent threshold {own.extent_threshold:g} differs from the published "
                 f"{value.extent_threshold:g}",
@@ -338,8 +335,18 @@ _COMPARE = {
 def compare_published(
     published: tuple[PublishedValue, ...], own: OwnResults, index: SeaIceIndex
 ) -> list[Comparison]:
-    """Each published value against the matching own value, or blocked with reasons."""
-    return [_COMPARE[value.statistic](value, own, index) for value in published]
+    """Each published value against the matching own value, or blocked with reasons.
+
+    A blocked comparison carries no own value and no difference, only its reasons.
+    """
+    results = []
+    for value in published:
+        if value.statistic != "definition" and value.indicator not in own.daily:
+            reason = f"indicator {value.indicator!r} is not computed"
+            results.append(_result(value, BLOCKED, reasons=(reason,)))
+        else:
+            results.append(_COMPARE[value.statistic](value, own, index))
+    return results
 
 
 # --- Year-by-year comparison with the Sea Ice Index ----------------------------------

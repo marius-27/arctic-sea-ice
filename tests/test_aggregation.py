@@ -450,3 +450,20 @@ def test_single_missing_days_are_not_gaps(missing: list[str]) -> None:
 
     assert minima["next_to_gap"].values.tolist() == [False]
     assert minima["bounded"].values.tolist() == [True]
+
+
+def test_a_file_without_days_adds_nothing_to_regional_series(tmp_path: Path) -> None:
+    # April 1986 again, now with regions: an empty month must not break the sums.
+    march = _write_month(tmp_path / "a.nc", ["1986-03-28"], 50.0)
+    april = _write_month(tmp_path / "b.nc", ["1986-03-28"], 50.0)
+
+    def open_without_days(path: Path) -> xr.Dataset:
+        ds = xr.open_dataset(path)
+        return ds.isel(time=slice(0, 0)) if path == april else ds
+
+    daily = daily_indicators_from_files(
+        [march, april], open_dataset=open_without_days, regions=_west()
+    )
+
+    assert _iso(daily["time"]) == ["1986-03-28"]
+    assert daily["extent"].dims == ("time", "region")

@@ -257,3 +257,16 @@ def test_daily_indicators_pass_their_options_on(normalized: xr.Dataset) -> None:
 
     assert daily["extent"].values.tolist() == pytest.approx([10.0, 8.0])
     assert daily["area"].values.tolist() == pytest.approx([7.15, 3.0], rel=1e-6)
+
+
+def test_day_without_data_is_missing_not_ice_free() -> None:
+    conc = np.asarray(CONC, dtype=float)
+    flags = np.asarray(FLAGS, dtype=np.float32)
+    conc[1], flags[1] = NAN, NAN
+
+    daily = daily_indicators(normalize(_dataset(conc, flags)), _area())
+
+    assert daily["extent"].values[0] == pytest.approx(11.0)
+    # Not an extent of 0, nor the whole domain counted as missing ocean.
+    for name in daily.data_vars:
+        assert np.isnan(daily[name].values[1]), name

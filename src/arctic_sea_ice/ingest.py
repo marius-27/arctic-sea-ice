@@ -38,6 +38,8 @@ from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+import numpy as np
+import xarray as xr
 import yaml
 
 logger = logging.getLogger(__name__)
@@ -384,6 +386,33 @@ class ChunkCache:
         temporary = metadata_path.with_name(f"{metadata_path.name}.tmp")
         temporary.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         temporary.replace(metadata_path)
+
+
+def open_chunk(path: Path) -> xr.Dataset:
+    """Load a cached month, keeping only the days of the request recorded with it.
+
+    When the requested period holds no data, the toolbox returns the nearest time step
+    instead of an empty file. In the 1979-2020 record, April and May 1986 have no data
+    and both files hold 1986-03-28, a day of the March file. Such days are dropped, with
+    a warning, so no day is counted twice and no month gets another month's data.
+    """
+    metadata = json.loads(ChunkCache.metadata_path(path).read_text(encoding="utf-8"))
+    request = metadata["request"]
+    first = np.datetime64(request["start"], "D")
+    last = np.datetime64(request["end"], "D")
+    with xr.open_dataset(path) as ds:
+        days = ds["time"].values.astype("datetime64[D]")
+        inside = (days >= first) & (days <= last)
+        if not inside.all():
+            logger.warning(
+                "%s: dropped %d time step(s) outside the requested %s..%s: %s",
+                path.name,
+                int((~inside).sum()),
+                first,
+                last,
+                ", ".join(str(day) for day in days[~inside]),
+            )
+        return ds.isel(time=np.flatnonzero(inside)).load()
 
 
 # --- Download configuration -----------------------------------------------------

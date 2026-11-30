@@ -5,9 +5,18 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pytest
+import xarray as xr
 
-from arctic_sea_ice.ingest import ChunkCache, MonthChunk, SubsetRequest, month_chunks, sha256_of
+from arctic_sea_ice.ingest import (
+    ChunkCache,
+    MonthChunk,
+    SubsetRequest,
+    month_chunks,
+    open_chunk,
+    sha256_of,
+)
 
 DATASET = "OSISAF-GLO-SEAICE_CONC_TIMESERIES-NH-LA-OBS"
 FIXED_TIME = "2026-11-25T15:00:00+00:00"
@@ -211,3 +220,66 @@ def test_invalid_month_is_downloaded_again(cache: ChunkCache, downloader: FakeDo
     assert result.status == "downloaded"
     assert len(downloader.requests) == 1
     assert cache.is_cached(request, verify=True)
+
+
+# --- Reading cached months ------------------------------------------------------------
+
+
+class NetCDFDownloader:
+    """Writes a real NetCDF file holding the given days, whatever was requested.
+
+    Mimics the toolbox, which returns the nearest day when a month has no data.
+    """
+
+    def __init__(self, days: list[str]) -> None:
+        self.days = days
+
+    def download(self, request: SubsetRequest, output: Path) -> Path:
+        time = np.asarray(self.days, dtype="datetime64[D]").astype("datetime64[ns]")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        xr.Dataset(
+            {"ice_conc": (("time", "latitude"), np.full((time.size, 2), 50.0))},
+            coords={"time": time + np.timedelta64(12, "h"), "latitude": [60.0, 70.0]},
+        ).to_netcdf(output, engine="h5netcdf")
+        return output
+
+
+def _cached_month(tmp_path: Path, days: list[str], month: int = 4) -> Path:
+    cache = ChunkCache(tmp_path / "raw", NetCDFDownloader(days), clock=lambda: FIXED_TIME)
+    request = replace(PERIOD, start=date(1986, month, 1), end=date(1986, month, 30))
+    return cache.fetch(request, month_chunks(request.start, request.end)[0]).path
+
+
+def test_open_chunk_keeps_the_requested_days(tmp_path: Path) -> None:
+    path = _cached_month(tmp_path, ["1986-04-01", "1986-04-03", "1986-04-30"])
+
+    ds = open_chunk(path)
+
+    assert ds["time"].dt.strftime("%Y-%m-%d").values.tolist() == [
+        "1986-04-01",
+        "1986-04-03",
+        "1986-04-30",
+    ]
+    assert float(ds["ice_conc"].mean()) == 50.0
+
+
+def test_open_chunk_drops_days_of_another_month(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # April 1986 has no data: the toolbox returned 28 March, a day of the March file.
+    path = _cached_month(tmp_path, ["1986-03-28"])
+
+    with caplog.at_level("WARNING", logger="arctic_sea_ice.ingest"):
+        ds = open_chunk(path)
+
+    assert ds.sizes["time"] == 0
+    assert "1986-03-28" in caplog.text
+    assert "1986-04-01..1986-04-30" in caplog.text
+
+
+def test_open_chunk_needs_the_request_metadata(tmp_path: Path) -> None:
+    path = _cached_month(tmp_path, ["1986-04-01"])
+    ChunkCache.metadata_path(path).unlink()
+
+    with pytest.raises(FileNotFoundError):
+        open_chunk(path)

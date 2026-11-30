@@ -1,0 +1,29 @@
+# Parameters of the analysis (research plan, sections 4 and 7).
+#
+# Read by `uv run python -m arctic_sea_ice.pipeline`, which rebuilds every exported
+# table from the downloaded months and this file, and records both in provenance.json.
+
+# Series of configs/ingest.yaml, in time order. Their periods must not overlap.
+series: [cdr, icdr]
+
+# Region polygons; cells in no region are "other". Totals are the sum of all regions.
+regions: configs/regions.geojson
+
+# Where the tables are written (ignored by Git).
+output_directory: data/processed
+
+# Extent: ocean cells with concentration >= this fraction.
+extent_threshold: 0.15
+
+# Area: sum of cell area x concentration over cells >= this fraction (0: all cells).
+area_minimum_concentration: 0.0
+
+# A monthly mean needs data on this fraction of the days, in both halves of the month.
+minimum_month_coverage: 0.25
+
+# Climatology and anomaly reference period (WMO normal), fixed in advance.
+baseline: [1991, 2020]
+
+# Annual minima of the daily series, from trailing means over these numbers of days
+# (1: the daily values; 5: as in the NSIDC Sea Ice Index).
+annual_minimum_windows: [1, 5]

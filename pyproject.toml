@@ -11,6 +11,7 @@ dependencies = [
     "copernicusmarine>=2.5.2",
     "numpy>=2.5.5",
     "pyyaml>=6.0.4",
+    "tqdm>=4.70.1",
     "xarray>=2026.9.0",
 ]
 
@@ -29,6 +30,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0",
+    "types-tqdm>=4.67",
 ]
 
 # --- Code quality -----------------------------------------------------------

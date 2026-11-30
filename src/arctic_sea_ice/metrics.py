@@ -20,13 +20,43 @@ count as ice-free: they are left out of the sums and their area is reported next
 indicators (:func:`daily_coverage`), both in total and where ice is possible.
 
 Indicators are returned in millions of km^2, the unit of published sea ice series.
+
+Aggregation of the daily series:
+
+* **Monthly mean**: mean of the daily values with data in the calendar month. Missing
+  days are not filled. The early record (SMMR, 1979-1987) has data every other day,
+  some of its months lose another week or two (e.g. March 1980: 11 days), June 1986
+  has its last week only and December 1987 two days. A mean is given when at least
+  25 % of the month's days have data **and** both halves of the month (days 1-15 and
+  16-end) have some: a mean of one half only would be biased by the seasonal cycle.
+  Otherwise it is NaN. The number of days is reported with each mean.
+* **Annual minimum**: lowest value of the daily series in a calendar year, with its
+  date. It is never compared with a monthly mean. An optional trailing mean over
+  calendar days (5 days for the NSIDC Sea Ice Index) is applied first. A minimum
+  closer than 14 days to either end of the series is flagged as not ``bounded``: the
+  data may stop before the real minimum (e.g. the interim record ends on 2025-09-29).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+import numpy as np
 import xarray as xr
 
+from arctic_sea_ice.grid import cell_area as grid_cell_area
+from arctic_sea_ice.qc import normalize
+
 EXTENT_THRESHOLD = 0.15
+
+# Fraction of a month's days that must have data for a monthly mean; both halves of
+# the month must have data too.
+MINIMUM_MONTH_COVERAGE = 0.25
+LAST_DAY_OF_FIRST_HALF = 15
+
+# Days of data needed on both sides of an annual minimum for it to be ``bounded``.
+BOUNDED_MARGIN_DAYS = 14
 
 # Concentrations are stored as float32: 16 % becomes 0.15999999 after the unit
 # conversion, below a float64 threshold of 0.16. A value at the threshold must still
@@ -163,3 +193,142 @@ def daily_indicators(
         normalized, cell_area, minimum_concentration=area_minimum_concentration
     )
     return daily[["extent", "area", "ocean_area", "missing_area", "missing_area_ice_possible"]]
+
+
+def daily_indicators_from_files(
+    paths: Iterable[Path],
+    *,
+    threshold: float = EXTENT_THRESHOLD,
+    area_minimum_concentration: float = 0.0,
+    open_dataset: Callable[[Path], xr.Dataset] = xr.open_dataset,
+) -> xr.Dataset:
+    """Daily indicators of a series stored as (monthly) NetCDF files, in time order.
+
+    Each file is normalised and given its own cell areas, so files on different grids
+    (e.g. the 1979-2020 record and the interim record) can be combined. For downloaded
+    months pass ``open_dataset=arctic_sea_ice.ingest.open_chunk``, which drops days the
+    toolbox returned from outside the requested month. A day found in two files stops
+    the computation.
+    """
+    parts = []
+    for path in paths:
+        with open_dataset(path) as ds:
+            daily = daily_indicators(
+                normalize(ds),
+                grid_cell_area(ds),
+                threshold=threshold,
+                area_minimum_concentration=area_minimum_concentration,
+            )
+            parts.append(daily.load())
+    if not parts:
+        raise MetricsError("No files to compute indicators from")
+    combined = xr.concat(parts, dim="time").sortby("time")
+    _check_daily_time(combined)
+    return combined
+
+
+def _check_daily_time(daily: xr.Dataset | xr.DataArray) -> None:
+    """A daily series has at most one value per calendar day, in time order."""
+    if "time" not in daily.dims or daily.sizes["time"] == 0:
+        raise MetricsError("A daily series needs a non-empty 'time' dimension")
+    days = daily["time"].dt.floor("D").values
+    if not bool(np.all(days[1:] > days[:-1])):
+        raise MetricsError("The daily series must be sorted with one value per day")
+
+
+def monthly_means(
+    daily: xr.Dataset,
+    *,
+    minimum_coverage: float = MINIMUM_MONTH_COVERAGE,
+) -> xr.Dataset:
+    """Calendar-month means of daily indicators, with the number of days behind each.
+
+    A month is NaN when its days with data are fewer than ``minimum_coverage`` of the
+    calendar days, or when one half of the month has none. ``time`` is the first day
+    of the month.
+    """
+    if not 0.0 < minimum_coverage <= 1.0:
+        raise MetricsError(f"Minimum coverage must be in (0, 1], got {minimum_coverage}")
+    _check_daily_time(daily)
+    means = daily.resample(time="MS").mean(keep_attrs=True)
+
+    def days_per_month(selected: xr.DataArray) -> xr.DataArray:
+        # Resampling gives NaN for a month without any day: that month has 0 days.
+        counts = selected.resample(time="MS").sum().reindex(time=means["time"])
+        return counts.fillna(0).astype(np.int64)
+
+    with_data = xr.ones_like(daily["time"], dtype=bool)
+    first_half = daily["time"].dt.day <= LAST_DAY_OF_FIRST_HALF
+    n_days = days_per_month(with_data)
+    both_halves = (days_per_month(first_half) > 0) & (days_per_month(~first_half) > 0)
+    coverage = n_days / means["time"].dt.days_in_month
+    monthly = means.where((coverage >= minimum_coverage) & both_halves)
+    monthly["n_days"] = n_days.assign_attrs(long_name="days with data in the month")
+    monthly.attrs = {
+        "aggregation": "mean of daily values in the calendar month",
+        "minimum_coverage": minimum_coverage,
+        "comment": f"NaN unless both halves of the month (days 1-{LAST_DAY_OF_FIRST_HALF} "
+        "and the rest) have data",
+    }
+    return monthly
+
+
+def _trailing_mean(days: xr.DataArray, window_days: int) -> xr.DataArray:
+    """Mean over the ``window_days`` calendar days ending on each day with data."""
+    calendar = days.resample(time="1D").asfreq()
+    smoothed = calendar.rolling(time=window_days, min_periods=1).mean()
+    return smoothed.sel(time=days["time"])
+
+
+def annual_minima(series: xr.DataArray, *, window_days: int = 1) -> xr.Dataset:
+    """Lowest value of a daily series in each calendar year, with its date.
+
+    With ``window_days`` > 1 the minimum is taken from a trailing mean over that many
+    calendar days (days without data are skipped). ``bounded`` is False when the
+    minimum lies within ``BOUNDED_MARGIN_DAYS`` of either end of the series.
+    """
+    if window_days < 1:
+        raise MetricsError(f"The smoothing window must be at least 1 day, got {window_days}")
+    _check_daily_time(series)
+    days = series.assign_coords(time=series["time"].dt.floor("D"))
+    if window_days > 1:
+        days = _trailing_mean(days, window_days)
+    days = days.dropna("time")
+    if days.sizes["time"] == 0:
+        raise MetricsError("The daily series has no values")
+
+    margin = np.timedelta64(BOUNDED_MARGIN_DAYS, "D")
+    earliest = days["time"].values[0] + margin
+    latest = days["time"].values[-1] - margin
+    years, minima, dates, n_days, bounded = [], [], [], [], []
+    for year, group in days.groupby("time.year"):
+        position = int(group.argmin("time"))
+        date = group["time"].values[position]
+        years.append(int(year))
+        minima.append(float(group.values[position]))
+        dates.append(date)
+        n_days.append(group.sizes["time"])
+        bounded.append(bool(earliest <= date <= latest))
+
+    name = series.attrs.get("long_name", series.name)
+    return xr.Dataset(
+        {
+            "minimum": (
+                "year",
+                np.asarray(minima),
+                {
+                    **series.attrs,
+                    "long_name": f"annual minimum of daily {name}",
+                    "window_days": window_days,
+                },
+            ),
+            "date": ("year", np.asarray(dates, dtype="datetime64[ns]")),
+            "n_days": ("year", np.asarray(n_days), {"long_name": "days with data in the year"}),
+            "bounded": (
+                "year",
+                np.asarray(bounded),
+                {"long_name": f"data extend {BOUNDED_MARGIN_DAYS} days around the minimum"},
+            ),
+        },
+        coords={"year": np.asarray(years)},
+    )

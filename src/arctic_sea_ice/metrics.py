@@ -32,9 +32,12 @@ Aggregation of the daily series:
   Otherwise it is NaN. The number of days is reported with each mean.
 * **Annual minimum**: lowest value of the daily series in a calendar year, with its
   date. It is never compared with a monthly mean. An optional trailing mean over
-  calendar days (5 days for the NSIDC Sea Ice Index) is applied first. A minimum
-  closer than 14 days to either end of the series is flagged as not ``bounded``: the
-  data may stop before the real minimum (e.g. the interim record ends on 2025-09-29).
+  calendar days (5 days for the NSIDC Sea Ice Index) is applied first. A minimum is
+  flagged as not ``bounded`` when the real one may lie where there are no data: closer
+  than 14 days to either end of the series (the interim record ends on 2025-09-29), or
+  next to a gap of more than one missing day (``next_to_gap``; e.g. the 2024 minimum
+  falls on 09-11, just before six days of fill values). Every-other-day sampling
+  (SMMR, 1979-1987) is not a gap.
 """
 
 from __future__ import annotations
@@ -61,6 +64,10 @@ LAST_DAY_OF_FIRST_HALF = 15
 
 # Days of data needed on both sides of an annual minimum for it to be ``bounded``.
 BOUNDED_MARGIN_DAYS = 14
+
+# Largest spacing between a minimum and the days with data next to it that is not a gap:
+# 2 days is every-other-day sampling.
+MAXIMUM_NEIGHBOUR_SPACING_DAYS = 2
 
 # Concentrations are stored as float32: 16 % becomes 0.15999999 after the unit
 # conversion, below a float64 threshold of 0.16. A value at the threshold must still
@@ -382,8 +389,10 @@ def annual_minima(series: xr.DataArray, *, window_days: int = 1) -> xr.Dataset:
     """Lowest value of a daily series in each calendar year, with its date.
 
     With ``window_days`` > 1 the minimum is taken from a trailing mean over that many
-    calendar days (days without data are skipped). ``bounded`` is False when the
-    minimum lies within ``BOUNDED_MARGIN_DAYS`` of either end of the series.
+    calendar days (days without data are skipped). ``next_to_gap`` is True when the day
+    with data before or after the minimum is more than ``MAXIMUM_NEIGHBOUR_SPACING_DAYS``
+    away. ``bounded`` is False when the minimum lies within ``BOUNDED_MARGIN_DAYS`` of
+    either end of the series or next to a gap: the real minimum may then be missed.
     """
     if window_days < 1:
         raise MetricsError(f"The smoothing window must be at least 1 day, got {window_days}")
@@ -395,18 +404,23 @@ def annual_minima(series: xr.DataArray, *, window_days: int = 1) -> xr.Dataset:
     if days.sizes["time"] == 0:
         raise MetricsError("The daily series has no values")
 
+    all_days = days["time"].values
     margin = np.timedelta64(BOUNDED_MARGIN_DAYS, "D")
-    earliest = days["time"].values[0] + margin
-    latest = days["time"].values[-1] - margin
-    years, minima, dates, n_days, bounded = [], [], [], [], []
+    spacing = np.timedelta64(MAXIMUM_NEIGHBOUR_SPACING_DAYS, "D")
+    years, minima, dates, n_days, next_to_gap, bounded = [], [], [], [], [], []
     for year, group in days.groupby("time.year"):
         position = int(group.argmin("time"))
         date = group["time"].values[position]
+        index = int(np.searchsorted(all_days, date))
+        gap = (index > 0 and date - all_days[index - 1] > spacing) or (
+            index < all_days.size - 1 and all_days[index + 1] - date > spacing
+        )
         years.append(int(year))
         minima.append(float(group.values[position]))
         dates.append(date)
         n_days.append(group.sizes["time"])
-        bounded.append(bool(earliest <= date <= latest))
+        next_to_gap.append(bool(gap))
+        bounded.append(bool(all_days[0] + margin <= date <= all_days[-1] - margin) and not gap)
 
     name = series.attrs.get("long_name", series.name)
     return xr.Dataset(
@@ -422,10 +436,18 @@ def annual_minima(series: xr.DataArray, *, window_days: int = 1) -> xr.Dataset:
             ),
             "date": ("year", np.asarray(dates, dtype="datetime64[ns]")),
             "n_days": ("year", np.asarray(n_days), {"long_name": "days with data in the year"}),
+            "next_to_gap": (
+                "year",
+                np.asarray(next_to_gap),
+                {"long_name": "more than one day without data next to the minimum"},
+            ),
             "bounded": (
                 "year",
                 np.asarray(bounded),
-                {"long_name": f"data extend {BOUNDED_MARGIN_DAYS} days around the minimum"},
+                {
+                    "long_name": f"data extend {BOUNDED_MARGIN_DAYS} days around the minimum, "
+                    "without a gap next to it"
+                },
             ),
         },
         coords={"year": np.asarray(years)},

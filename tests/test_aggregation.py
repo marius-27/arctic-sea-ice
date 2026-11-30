@@ -408,3 +408,45 @@ def test_monthly_means_per_region() -> None:
 
     assert monthly["extent"].sel(region="b").values.tolist() == [3.0]
     assert monthly["n_days"].values.tolist() == [31]
+
+
+# --- Minima next to gaps ------------------------------------------------------------
+
+
+def _with_dip(days: np.ndarray, day: str) -> xr.DataArray:
+    values = np.full(days.size, 15.0)
+    values[_position(days, day)] = 4.0
+    return _daily(days, values)["extent"]
+
+
+def test_minimum_just_before_a_gap_is_not_bounded() -> None:
+    # Like 2024: the minimum on 09-11, then no data until 09-18.
+    days = np.arange("2024-01-01", "2024-12-31", dtype="datetime64[D]")
+    days = days[(days < np.datetime64("2024-09-12")) | (days > np.datetime64("2024-09-17"))]
+
+    minima = annual_minima(_with_dip(days, "2024-09-11"))
+
+    assert minima["next_to_gap"].values.tolist() == [True]
+    assert minima["bounded"].values.tolist() == [False]
+
+
+def test_minimum_just_after_a_gap_is_not_bounded() -> None:
+    days = np.arange("2024-01-01", "2024-12-31", dtype="datetime64[D]")
+    days = days[(days < np.datetime64("2024-09-12")) | (days > np.datetime64("2024-09-17"))]
+
+    minima = annual_minima(_with_dip(days, "2024-09-18"))
+
+    assert minima["next_to_gap"].values.tolist() == [True]
+
+
+@pytest.mark.parametrize("missing", [[], ["1980-09-13"]])
+def test_single_missing_days_are_not_gaps(missing: list[str]) -> None:
+    # Every other day (SMMR), or one day missing in a daily record.
+    step = 2 if not missing else 1
+    days = np.arange("1980-01-01", "1981-01-01", step, dtype="datetime64[D]")
+    days = days[~np.isin(days, np.asarray(missing, dtype="datetime64[D]"))]
+
+    minima = annual_minima(_with_dip(days, "1980-09-14" if missing else "1980-09-13"))
+
+    assert minima["next_to_gap"].values.tolist() == [False]
+    assert minima["bounded"].values.tolist() == [True]

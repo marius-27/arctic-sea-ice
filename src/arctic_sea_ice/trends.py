@@ -18,6 +18,22 @@ decade, in the units of the series, and optionally as a percentage of a referenc
 * **Mann-Kendall**: a rank test for a monotonic trend. S counts rising minus falling
   pairs; its variance allows for ties; Z includes the continuity correction.
 
+**Autocorrelation.** Sea ice of one year carries over to the next, so yearly values
+are not independent and the plain intervals are too narrow. With
+``autocorrelation=True``:
+
+* OLS uses the effective number of years of Santer et al. (2000),
+  ``n_eff = n (1 - r1) / (1 + r1)``, with r1 the lag-1 autocorrelation of the
+  residuals: the standard error grows by ``sqrt((n - 2) / (n_eff - 2))`` and the t
+  distribution has ``n_eff - 2`` degrees of freedom.
+* Mann-Kendall (and the Theil-Sen interval and p-value built on its variance) uses the
+  variance correction of Yue and Wang (2004): r1 of the series detrended by the
+  Theil-Sen slope, and ``Var*(S) = Var(S) [1 + 2 sum_k (1 - k/n) r1^k]``.
+
+Only a positive r1 widens the intervals; a negative one leaves them unchanged, so the
+correction never makes a result look more certain. r1 uses pairs of consecutive years
+only. :func:`autocorrelation_sensitivity` gives all four variants side by side.
+
 Statistical significance describes the fit of a trend to the series; it is not
 evidence of a cause (acceptance criterion E).
 """
@@ -45,7 +61,11 @@ class TrendError(ValueError):
 
 @dataclass(frozen=True)
 class Trend:
-    """A fitted trend; slopes and bounds are in series units per year."""
+    """A fitted trend; slopes and bounds are in series units per year.
+
+    ``lag1_autocorrelation`` and ``effective_years`` are set when the interval allows
+    for autocorrelation (methods ending in ``_ar1``).
+    """
 
     method: str
     slope: float
@@ -59,6 +79,8 @@ class Trend:
     last_year: int
     missing_years: tuple[int, ...] = ()
     units: str | None = None
+    lag1_autocorrelation: float | None = None
+    effective_years: float | None = None
 
     @property
     def slope_per_decade(self) -> float:
@@ -130,17 +152,79 @@ def _check_confidence(confidence: float) -> None:
         raise TrendError(f"Confidence must be in (0, 1), got {confidence}")
 
 
+def lag1_autocorrelation(years: np.ndarray, values: np.ndarray) -> float:
+    """Lag-1 autocorrelation from the pairs of consecutive years only.
+
+    The mean product of consecutive anomalies over their mean square; a year next to a
+    missing one contributes no pair.
+    """
+    anomalies = values - values.mean()
+    variance = float(np.mean(anomalies**2))
+    consecutive = np.diff(years) == 1
+    if variance == 0 or not consecutive.any():
+        return 0.0
+    products = anomalies[:-1][consecutive] * anomalies[1:][consecutive]
+    return float(np.mean(products) / variance)
+
+
+def _effective_years(n: int, r1: float) -> float:
+    """Santer et al. (2000): independent years equivalent to n AR(1) values."""
+    return n * (1 - r1) / (1 + r1) if r1 > 0 else float(n)
+
+
+def _variance_factor(n: int, r1: float) -> float:
+    """Yue and Wang (2004): inflation of Var(S) for an AR(1) series."""
+    if r1 <= 0:
+        return 1.0
+    lags = np.arange(1, n)
+    return float(1 + 2 * np.sum((1 - lags / n) * r1**lags))
+
+
+def _trend(
+    method: str,
+    slope: float,
+    low: float,
+    high: float,
+    *,
+    confidence: float,
+    p_value: float,
+    intercept: float,
+    years: np.ndarray,
+    missing: tuple[int, ...],
+    series: xr.DataArray,
+    r1: float | None = None,
+    effective_years: float | None = None,
+) -> Trend:
+    return Trend(
+        method=method,
+        slope=slope,
+        low=low,
+        high=high,
+        confidence=confidence,
+        p_value=p_value,
+        intercept=intercept,
+        n_years=years.size,
+        first_year=int(years[0]),
+        last_year=int(years[-1]),
+        missing_years=missing,
+        units=series.attrs.get("units"),
+        lag1_autocorrelation=r1,
+        effective_years=effective_years,
+    )
+
+
 def ols_trend(
     series: xr.DataArray,
     *,
     start: int | None = None,
     end: int | None = None,
     confidence: float = CONFIDENCE,
+    autocorrelation: bool = False,
 ) -> Trend:
     """Ordinary least squares trend with a Student t confidence interval.
 
-    The interval assumes independent residuals; see the autocorrelation-adjusted
-    variant for yearly series that persist from one year to the next.
+    With ``autocorrelation`` the interval and p-value use the effective number of
+    years (Santer et al., 2000); the slope is unchanged.
     """
     _check_confidence(confidence)
     years, values, missing = _prepare(series, start, end)
@@ -150,32 +234,50 @@ def ols_trend(
     slope = float(np.sum(x * (values - values.mean())) / sxx)
     intercept = float(values.mean() - slope * years.mean())
     residuals = values - (intercept + slope * years)
-    dof = n - 2
+    dof = float(n - 2)
     standard_error = float(np.sqrt(np.sum(residuals**2) / dof / sxx))
+
+    r1: float | None = None
+    n_effective: float | None = None
+    if autocorrelation:
+        r1 = lag1_autocorrelation(years, residuals)
+        n_effective = _effective_years(n, r1)
+        if n_effective <= 2:
+            raise TrendError(
+                f"Only {n_effective:.1f} effective years (lag-1 autocorrelation {r1:.2f}): "
+                "too few for an interval"
+            )
+        standard_error *= float(np.sqrt(dof / (n_effective - 2)))
+        dof = n_effective - 2
+
     half_width = float(stats.t.ppf(0.5 + confidence / 2, dof)) * standard_error
     if standard_error > 0:
         p_value = float(2 * stats.t.sf(abs(slope) / standard_error, dof))
     else:
         p_value = 0.0 if slope != 0 else 1.0
-    return Trend(
-        method="ols",
-        slope=slope,
-        low=slope - half_width,
-        high=slope + half_width,
+    return _trend(
+        "ols_ar1" if autocorrelation else "ols",
+        slope,
+        slope - half_width,
+        slope + half_width,
         confidence=confidence,
         p_value=p_value,
         intercept=intercept,
-        n_years=n,
-        first_year=int(years[0]),
-        last_year=int(years[-1]),
-        missing_years=missing,
-        units=series.attrs.get("units"),
+        years=years,
+        missing=missing,
+        series=series,
+        r1=r1,
+        effective_years=n_effective,
     )
 
 
 @dataclass(frozen=True)
 class MannKendall:
-    """Mann-Kendall test of a monotonic trend."""
+    """Mann-Kendall test of a monotonic trend.
+
+    ``variance`` already includes ``variance_factor`` (1 without the autocorrelation
+    correction).
+    """
 
     s: int
     variance: float
@@ -183,14 +285,27 @@ class MannKendall:
     p_value: float
     tau: float
     n_years: int
+    lag1_autocorrelation: float | None = None
+    variance_factor: float = 1.0
 
 
-def _mann_kendall(values: np.ndarray) -> MannKendall:
+def _mann_kendall(
+    years: np.ndarray, values: np.ndarray, *, autocorrelation: bool = False
+) -> MannKendall:
     n = values.size
     differences = values[None, :] - values[:, None]
     s = int(np.sign(differences[np.triu_indices(n, k=1)]).sum())
     _, ties = np.unique(values, return_counts=True)
     variance = float((n * (n - 1) * (2 * n + 5) - np.sum(ties * (ties - 1) * (2 * ties + 5))) / 18)
+
+    r1: float | None = None
+    factor = 1.0
+    if autocorrelation:
+        slope = float(stats.theilslopes(values, years).slope)
+        r1 = lag1_autocorrelation(years, values - slope * years)
+        factor = _variance_factor(n, r1)
+        variance *= factor
+
     # Continuity correction: S moves towards zero by one before standardising.
     z = 0.0 if s == 0 or variance == 0 else (s - np.sign(s)) / np.sqrt(variance)
     p_value = 2 * (1 - NormalDist().cdf(abs(z)))
@@ -201,15 +316,42 @@ def _mann_kendall(values: np.ndarray) -> MannKendall:
         p_value=float(p_value),
         tau=s / (n * (n - 1) / 2),
         n_years=n,
+        lag1_autocorrelation=r1,
+        variance_factor=factor,
     )
 
 
 def mann_kendall(
-    series: xr.DataArray, *, start: int | None = None, end: int | None = None
+    series: xr.DataArray,
+    *,
+    start: int | None = None,
+    end: int | None = None,
+    autocorrelation: bool = False,
 ) -> MannKendall:
-    """Mann-Kendall test over the years of the period that have a value."""
-    _, values, _ = _prepare(series, start, end)
-    return _mann_kendall(values)
+    """Mann-Kendall test over the years of the period that have a value.
+
+    With ``autocorrelation`` the variance of S is corrected after Yue and Wang (2004).
+    """
+    years, values, _ = _prepare(series, start, end)
+    return _mann_kendall(years, values, autocorrelation=autocorrelation)
+
+
+def _sen_interval(
+    years: np.ndarray, values: np.ndarray, variance: float, confidence: float
+) -> tuple[float, float]:
+    """Sen (1968) interval of the Theil-Sen slope for a given Var(S).
+
+    Same ranks as ``scipy.stats.theilslopes``, so both agree without a correction.
+    """
+    upper = np.triu_indices(years.size, k=1)
+    slopes = np.sort(
+        (values[None, :] - values[:, None])[upper] / (years[None, :] - years[:, None])[upper]
+    )
+    count = slopes.size
+    spread = NormalDist().inv_cdf(0.5 + confidence / 2) * np.sqrt(variance)
+    high = min(int(np.round((count + spread) / 2)), count - 1)
+    low = max(int(np.round((count - spread) / 2)) - 1, 0)
+    return float(slopes[low]), float(slopes[high])
 
 
 def theil_sen_trend(
@@ -218,22 +360,47 @@ def theil_sen_trend(
     start: int | None = None,
     end: int | None = None,
     confidence: float = CONFIDENCE,
+    autocorrelation: bool = False,
 ) -> Trend:
-    """Theil-Sen slope with the Sen (1968) interval and the Mann-Kendall p-value."""
+    """Theil-Sen slope with the Sen (1968) interval and the Mann-Kendall p-value.
+
+    With ``autocorrelation`` the interval and p-value use the Mann-Kendall variance
+    corrected after Yue and Wang (2004); the slope is unchanged.
+    """
     _check_confidence(confidence)
     years, values, missing = _prepare(series, start, end)
     fit = stats.theilslopes(values, years, alpha=confidence)
-    return Trend(
-        method="theil_sen",
-        slope=float(fit.slope),
-        low=float(fit.low_slope),
-        high=float(fit.high_slope),
+    test = _mann_kendall(years, values, autocorrelation=autocorrelation)
+    if autocorrelation:
+        low, high = _sen_interval(years, values, test.variance, confidence)
+    else:
+        low, high = float(fit.low_slope), float(fit.high_slope)
+    return _trend(
+        "theil_sen_ar1" if autocorrelation else "theil_sen",
+        float(fit.slope),
+        low,
+        high,
         confidence=confidence,
-        p_value=_mann_kendall(values).p_value,
+        p_value=test.p_value,
         intercept=float(fit.intercept),
-        n_years=years.size,
-        first_year=int(years[0]),
-        last_year=int(years[-1]),
-        missing_years=missing,
-        units=series.attrs.get("units"),
+        years=years,
+        missing=missing,
+        series=series,
+        r1=test.lag1_autocorrelation,
+        effective_years=years.size / test.variance_factor if autocorrelation else None,
     )
+
+
+def autocorrelation_sensitivity(
+    series: xr.DataArray,
+    *,
+    start: int | None = None,
+    end: int | None = None,
+    confidence: float = CONFIDENCE,
+) -> list[Trend]:
+    """OLS and Theil-Sen trends, each without and with the autocorrelation correction."""
+    return [
+        estimator(series, start=start, end=end, confidence=confidence, autocorrelation=adjusted)
+        for estimator in (ols_trend, theil_sen_trend)
+        for adjusted in (False, True)
+    ]

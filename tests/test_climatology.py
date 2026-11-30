@@ -14,7 +14,9 @@ from arctic_sea_ice.climatology import (
     BASELINE_END,
     BASELINE_START,
     MINIMUM_BASELINE_FRACTION,
+    MINIMUM_MEAN_FOR_PERCENT,
     ClimatologyError,
+    monthly_anomalies,
     monthly_climatology,
 )
 from arctic_sea_ice.metrics import UNITS
@@ -155,3 +157,107 @@ def test_invalid_baseline_is_rejected() -> None:
 def test_invalid_minimum_fraction_is_rejected(fraction: float) -> None:
     with pytest.raises(ClimatologyError, match="fraction"):
         monthly_climatology(_monthly(), minimum_fraction=fraction)
+
+
+# --- Anomalies ----------------------------------------------------------------------
+
+
+def test_anomaly_is_the_departure_from_the_month_mean() -> None:
+    monthly = _monthly()
+
+    anomalies = monthly_anomalies(monthly, monthly_climatology(monthly))
+
+    # Inside the baseline: 0.1 (y - 1991) - 1.45 for every month.
+    september_2012 = anomalies.sel(time="2012-09-01")
+    assert float(september_2012["extent_anomaly"]) == pytest.approx(0.1 * 21 - 1.45)
+    assert float(september_2012["extent_percent_anomaly"]) == pytest.approx(
+        100 * (0.1 * 21 - 1.45) / (10 + 9 + 1.45)
+    )
+    # Outside it the values are compared with the same baseline.
+    assert float(anomalies["extent_anomaly"].sel(time="2022-03-01")) == pytest.approx(
+        1000 - (10 + 3 + 1.45)
+    )
+    assert anomalies["extent_anomaly"].attrs["units"] == UNITS
+    assert anomalies["extent_percent_anomaly"].attrs["units"] == "%"
+    assert anomalies.attrs["baseline"] == "1991-2020"
+
+
+def test_every_indicator_gets_anomalies_and_bookkeeping_none() -> None:
+    monthly = _monthly()
+
+    anomalies = monthly_anomalies(monthly, monthly_climatology(monthly))
+
+    assert set(anomalies.data_vars) == {
+        "extent_anomaly",
+        "extent_percent_anomaly",
+        "area_anomaly",
+        "area_percent_anomaly",
+    }
+    assert anomalies.sizes["time"] == monthly.sizes["time"]
+
+
+def test_months_without_a_value_or_a_climatology_have_no_anomaly() -> None:
+    monthly = _monthly()
+    years, months = monthly["time"].dt.year, monthly["time"].dt.month
+    monthly["extent"] = monthly["extent"].where(~((months == 3) & (years <= 1997)))
+    monthly["extent"] = monthly["extent"].where(~((months == 9) & (years == 2012)))
+
+    anomalies = monthly_anomalies(monthly, monthly_climatology(monthly))
+
+    # No March climatology (23 of 30 years); September 2012 itself is empty.
+    assert bool(anomalies["extent_anomaly"].sel(time=months == 3).isnull().all())
+    assert np.isnan(float(anomalies["extent_anomaly"].sel(time="2012-09-01")))
+    assert bool(anomalies["extent_anomaly"].sel(time=months == 4).notnull().all())
+
+
+def test_percent_anomaly_needs_a_baseline_mean_of_some_ice() -> None:
+    monthly = _monthly()
+    # A region without ice in September: mean 0 in the baseline, a little ice later.
+    september = monthly["time"].dt.month == 9
+    monthly["area"] = monthly["area"].where(~september, 0.0)
+    monthly["area"].loc[{"time": "2022-09-01"}] = 0.2
+
+    anomalies = monthly_anomalies(monthly, monthly_climatology(monthly))
+
+    assert float(anomalies["area_anomaly"].sel(time="2022-09-01")) == pytest.approx(0.2)
+    assert np.isnan(float(anomalies["area_percent_anomaly"].sel(time="2022-09-01")))
+    assert MINIMUM_MEAN_FOR_PERCENT == 0.01
+
+
+def test_regions_are_matched_by_label() -> None:
+    monthly = _monthly()
+    regional = xr.concat([monthly, monthly * 2], dim="region").assign_coords(
+        region=["barents", "kara"]
+    )
+    climatology = monthly_climatology(regional)
+
+    anomalies = monthly_anomalies(regional.sel(region=["kara", "barents"]), climatology)
+
+    assert anomalies["region"].values.tolist() == ["kara", "barents"]
+    kara = anomalies["extent_anomaly"].sel(region="kara", time="2012-09-01")
+    assert float(kara) == pytest.approx(2 * (0.1 * 21 - 1.45))
+
+
+def test_region_without_a_climatology_is_an_error() -> None:
+    monthly = _monthly()
+    regional = xr.concat([monthly, monthly], dim="region").assign_coords(region=["a", "b"])
+    climatology = monthly_climatology(regional.sel(region=["a"]))
+
+    with pytest.raises(ClimatologyError, match="no climatology for region"):
+        monthly_anomalies(regional, climatology)
+
+
+def test_series_and_climatology_on_different_dimensions_are_rejected() -> None:
+    monthly = _monthly()
+    regional = xr.concat([monthly, monthly], dim="region").assign_coords(region=["a", "b"])
+
+    with pytest.raises(ClimatologyError, match="climatology on"):
+        monthly_anomalies(regional, monthly_climatology(monthly))
+
+
+def test_series_without_any_climatology_is_rejected() -> None:
+    monthly = _monthly()
+    climatology = monthly_climatology(monthly).rename({"extent_mean": "x", "area_mean": "y"})
+
+    with pytest.raises(ClimatologyError, match="No indicator"):
+        monthly_anomalies(monthly, climatology)

@@ -12,6 +12,12 @@ reported with each value. The standard deviation is the sample one (``ddof=1``).
 
 In the downloaded record the 1991-2020 baseline lies entirely in the climate data record
 (CDR), so it does not straddle the transition to the interim record.
+
+**Anomaly** = monthly value minus the baseline mean of the same calendar month (and the
+same region), in the units of the indicator. The **percent anomaly** divides it by that
+mean; it is left empty where the mean is below 0.01 (10 000 km^2 for indicators in
+millions of km^2), e.g. a region without ice in September, where a percentage would be
+meaningless. Anomalies are differences from a reference, not trends.
 """
 
 from __future__ import annotations
@@ -25,6 +31,9 @@ BASELINE_END = 2020
 
 # Fraction of the baseline years a calendar month needs for its climatology.
 MINIMUM_BASELINE_FRACTION = 0.8
+
+# Smallest baseline mean, in the indicator units, for which a percent anomaly is given.
+MINIMUM_MEAN_FOR_PERCENT = 0.01
 
 # Variables of a monthly dataset that are bookkeeping, not indicators.
 _NOT_INDICATORS = {"n_days"}
@@ -96,3 +105,52 @@ def monthly_climatology(
             long_name=f"baseline years with a monthly {long_name}"
         )
     return climatology
+
+
+def monthly_anomalies(monthly: xr.Dataset, climatology: xr.Dataset) -> xr.Dataset:
+    """``<var>_anomaly`` and ``<var>_percent_anomaly`` for every indicator with a climatology.
+
+    Each monthly value is compared with the baseline mean of its calendar month. Other
+    dimensions (such as ``region``) are matched by label.
+    """
+    if "time" not in monthly.dims:
+        raise ClimatologyError("A monthly series with a 'time' dimension is needed")
+    names = [
+        name
+        for name in monthly.data_vars
+        if name not in _NOT_INDICATORS and f"{name}_mean" in climatology
+    ]
+    if not names:
+        raise ClimatologyError("No indicator of the series has a climatology")
+
+    anomalies = xr.Dataset(
+        coords={"time": monthly["time"]},
+        attrs={"baseline": climatology.attrs.get("baseline", "unknown")},
+    )
+    for name in names:
+        # The baseline mean of each value's calendar month, along ``time``.
+        mean = climatology[f"{name}_mean"].sel(month=monthly["time"].dt.month).drop_vars("month")
+        values = monthly[name]
+        if set(values.dims) != set(mean.dims):
+            raise ClimatologyError(
+                f"{name}: series on {list(values.dims)}, climatology on {list(mean.dims)}"
+            )
+        for dim in (d for d in values.dims if d != "time" and d in values.coords):
+            missing = set(values[dim].values.tolist()) - set(mean[dim].values.tolist())
+            if missing:
+                raise ClimatologyError(f"{name}: no climatology for {dim} {sorted(missing)}")
+        # Matched by label, in the order of the series.
+        values, mean = xr.align(values, mean, join="left")
+        anomaly = values - mean
+        percent = 100 * anomaly / mean.where(mean >= MINIMUM_MEAN_FOR_PERCENT)
+        units = {"units": monthly[name].attrs["units"]} if "units" in monthly[name].attrs else {}
+        long_name = monthly[name].attrs.get("long_name", name)
+        baseline = anomalies.attrs["baseline"]
+        anomalies[f"{name}_anomaly"] = anomaly.assign_attrs(
+            long_name=f"monthly {long_name} minus its {baseline} mean", **units
+        )
+        anomalies[f"{name}_percent_anomaly"] = percent.assign_attrs(
+            long_name=f"monthly {long_name} anomaly relative to its {baseline} mean",
+            units="%",
+        )
+    return anomalies

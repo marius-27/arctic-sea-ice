@@ -29,8 +29,19 @@ Both series are downloaded from the `default` part (a regular latitude-longitude
 with the variables `ice_conc` (sea ice concentration, %) and `status_flag` (bit flags for
 land, lakes, filtering and interpolation).
 
-Reference values from the NSIDC Sea Ice Index are not downloaded by the pipeline. They are
-imported, with their source and access date, in the `feature/benchmark-nsidc` stage.
+### External reference: NSIDC Sea Ice Index
+
+The benchmark (research plan, sections 2 and 6) uses the **NSIDC Sea Ice Index,
+Version 4** (G02135, DOI [10.7265/a98x-0f50](https://doi.org/10.7265/a98x-0f50)): the
+published monthly (`N_MM_extent_v4.0.csv`) and daily (`N_seaice_extent_daily_v4.0.csv`)
+Northern Hemisphere extent, public CSV files that need no account. They are configured,
+with the published reference values of the research plan (each with its source, URL and
+verification date), in [`configs/benchmarks.yaml`](../configs/benchmarks.yaml), and
+downloaded into `data/external/nsidc/` (ignored by Git). Each file has a JSON sidecar
+with its URL, access time, size and SHA-256 checksum; a file that no longer matches its
+checksum is refused. NSIDC revises the index as new data arrive, so a download is a
+snapshot dated by its sidecar. NSIDC itself changed source product in 2025 (NSIDC-0051 to
+the AMSR2-based NSIDC-0803); the comparison reports the effect of that change.
 
 ## How each download is recorded
 
@@ -86,6 +97,17 @@ records the datasets and versions used, the first and last download dates of the
 months, the toolbox versions, the analysis parameters, the SHA-256 checksums of the
 three configuration files and the required credits below.
 
+The comparison with the NSIDC reference is rebuilt the same way:
+
+```bash
+uv run python -m arctic_sea_ice.benchmark --download   # the NSIDC files, when refreshed
+uv run python -m arctic_sea_ice.comparison
+```
+
+It writes `comparison.csv` (published values, compared or blocked with the reason), the
+year-by-year NSIDC tables (monthly means, minima, trends), the discrepancy diagnostics
+and `comparison_provenance.json`, which records the NSIDC access dates and citation.
+
 ## Licences
 
 ### Copernicus Marine Service
@@ -111,6 +133,17 @@ The licence attribute of the OSI SAF files states that all intellectual property
 belong to EUMETSAT, that use is granted to every user free of charge, and that the credit
 **"Copyright EUMETSAT"** must be shown under each product shown. EUMETSAT gives no
 warranty about the products and does not guarantee their continuity or availability.
+
+### NSIDC Sea Ice Index
+
+The Sea Ice Index is free to use; as a condition of use NSIDC asks that it be cited:
+
+*Fetterer, F., Knowles, K., Meier, W. N., Savoie, M., Windnagel, A. K. & Stafford, T.
+(2025). Sea Ice Index. (G02135, Version 4). [Data Set]. Boulder, Colorado USA. National
+Snow and Ice Data Center. https://doi.org/10.7265/a98x-0f50*, with the date accessed.
+
+The citation is written into `comparison_provenance.json` and must accompany every
+table or figure that shows NSIDC values.
 
 ### In this repository
 

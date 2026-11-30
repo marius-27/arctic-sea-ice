@@ -1,0 +1,85 @@
+# Published reference values and the NSIDC Sea Ice Index (research plan, sections 2 and 6).
+#
+# Read by `uv run python -m arctic_sea_ice.benchmark`. Values are compared only with
+# results of the same indicator, statistic, smoothing, month and period; anything else
+# is reported as blocked, with the reason. A different Copernicus product is not
+# expected to reproduce NSIDC exactly: algorithms, grids and masks differ.
+
+# NSIDC Sea Ice Index, Version 4: published monthly and daily Northern Hemisphere series,
+# downloaded with their access date and checksum (no account needed).
+sea_ice_index:
+  title: Sea Ice Index, Version 4 (G02135)
+  doi: 10.7265/a98x-0f50
+  citation: >-
+    Fetterer, F., Knowles, K., Meier, W. N., Savoie, M., Windnagel, A. K. & Stafford, T.
+    (2025). Sea Ice Index. (G02135, Version 4). [Data Set]. Boulder, Colorado USA.
+    National Snow and Ice Data Center. https://doi.org/10.7265/a98x-0f50
+  monthly_url: https://noaadata.apps.nsidc.org/NOAA/G02135/north/monthly/data/N_{month:02d}_extent_v4.0.csv
+  daily_url: https://noaadata.apps.nsidc.org/NOAA/G02135/north/daily/data/N_seaice_extent_daily_v4.0.csv
+  data_directory: data/external/nsidc
+  # Definitions of the published series, for the comparability checks.
+  extent_threshold: 0.15
+  area_minimum_concentration: 0.15
+  minimum_window_days: 5
+
+# Reference values of the research plan, section 2 (verified 2026-11-09).
+# Units: 1e6 km2 (trend slopes: 1e6 km2 per year).
+published:
+  - id: nsidc_minimum_2026
+    description: Arctic annual minimum extent 2026
+    indicator: extent
+    statistic: annual_minimum
+    window_days: 5
+    year: 2026
+    date: 2026-09-12
+    value: 4.60
+    source: NSIDC, Arctic sea ice has reached minimum extent for 2026 (2026-09-23)
+    url: https://nsidc.org/news-analyses/news-stories/arctic-sea-ice-has-reached-minimum-extent-2026-antarctic-sea-ice-maximum-most-likely-reached-well
+    verified: 2026-11-09
+
+  - id: nsidc_september_2026
+    description: Arctic September mean extent 2026
+    indicator: extent
+    statistic: monthly_mean
+    month: 9
+    year: 2026
+    value: 4.81
+    source: NSIDC, Stranger Things in the 2026 Arctic (2026-10-07)
+    url: https://nsidc.org/sea-ice-today/analyses/stranger-things-2026-arctic
+    verified: 2026-11-09
+
+  - id: nsidc_september_trend_1979_2026
+    description: Linear trend of the September mean extent, 1979-2026
+    indicator: extent
+    statistic: trend
+    month: 9
+    method: ols
+    start: 1979
+    end: 2026
+    value: -0.0741
+    percent_per_decade: -11.6
+    reference_period: [1981, 2010]
+    source: NSIDC, Stranger Things in the 2026 Arctic (2026-10-07)
+    url: https://nsidc.org/sea-ice-today/analyses/stranger-things-2026-arctic
+    verified: 2026-11-09
+
+  - id: nsidc_record_minimum_2012
+    description: Record low annual minimum extent, 2012
+    indicator: extent
+    statistic: annual_minimum
+    window_days: 5
+    year: 2012
+    date: 2012-09-17
+    value: 3.39
+    source: NSIDC, 2025 Arctic sea ice minimum (historical table)
+    url: https://nsidc.org/sea-ice-today/analyses/2025-arctic-sea-ice-minimum-squeezes-ten-lowest-minimums
+    verified: 2026-11-09
+
+  - id: c3s_extent_definition
+    description: Sea ice extent is the area of cells with concentration of at least 15 %
+    indicator: extent
+    statistic: definition
+    extent_threshold: 0.15
+    source: Copernicus Climate Change Service, Sea ice indicator
+    url: https://climate.copernicus.eu/climate-indicators/sea-ice
+    verified: 2026-11-09

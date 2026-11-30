@@ -22,6 +22,12 @@ sea_ice_index:
   area_minimum_concentration: 0.15
   minimum_window_days: 5
 
+# Year-by-year comparison with the Sea Ice Index, fixed in advance: calendar months of
+# the monthly means, and the period of the trends, the complete core period 1979-2024.
+comparison:
+  months: [3, 9]
+  trend_period: [1979, 2024]
+
 # Reference values of the research plan, section 2 (verified 2026-11-09).
 # Units: 1e6 km2 (trend slopes: 1e6 km2 per year).
 published:

@@ -39,6 +39,7 @@ Aggregation of the daily series:
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -47,6 +48,8 @@ import xarray as xr
 
 from arctic_sea_ice.grid import cell_area as grid_cell_area
 from arctic_sea_ice.qc import normalize
+
+logger = logging.getLogger(__name__)
 
 EXTENT_THRESHOLD = 0.15
 
@@ -185,14 +188,19 @@ def daily_indicators(
     threshold: float = EXTENT_THRESHOLD,
     area_minimum_concentration: float = 0.0,
 ) -> xr.Dataset:
-    """Daily extent and area, with the ocean and missing areas that qualify them."""
+    """Daily extent and area, with the ocean and missing areas that qualify them.
+
+    Days without any valid concentration (``observed`` False) are NaN in every variable:
+    a day of fill values is a missing day, not a day without ice.
+    """
     daily = daily_coverage(normalized, cell_area)
     # Assigned one by one: merging would combine (and could drop) the variables' attrs.
     daily["extent"] = daily_extent(normalized, cell_area, threshold=threshold)
     daily["area"] = daily_area(
         normalized, cell_area, minimum_concentration=area_minimum_concentration
     )
-    return daily[["extent", "area", "ocean_area", "missing_area", "missing_area_ice_possible"]]
+    daily = daily[["extent", "area", "ocean_area", "missing_area", "missing_area_ice_possible"]]
+    return daily.where(normalized["observed"])
 
 
 def daily_indicators_from_files(
@@ -208,7 +216,8 @@ def daily_indicators_from_files(
     (e.g. the 1979-2020 record and the interim record) can be combined. For downloaded
     months pass ``open_dataset=arctic_sea_ice.ingest.open_chunk``, which drops days the
     toolbox returned from outside the requested month. A day found in two files stops
-    the computation.
+    the computation. Days without any valid concentration are dropped, with a warning:
+    the series holds observed days only.
     """
     parts = []
     for path in paths:
@@ -218,8 +227,16 @@ def daily_indicators_from_files(
                 grid_cell_area(ds),
                 threshold=threshold,
                 area_minimum_concentration=area_minimum_concentration,
+            ).load()
+        unobserved = daily["extent"].isnull().values
+        if unobserved.any():
+            logger.warning(
+                "%s: dropped %d day(s) without any valid concentration: %s",
+                Path(path).name,
+                int(unobserved.sum()),
+                ", ".join(str(day)[:10] for day in daily["time"].values[unobserved]),
             )
-            parts.append(daily.load())
+        parts.append(daily.isel(time=np.flatnonzero(~unobserved)))
     if not parts:
         raise MetricsError("No files to compute indicators from")
     combined = xr.concat(parts, dim="time").sortby("time")
@@ -249,6 +266,8 @@ def monthly_means(
     """
     if not 0.0 < minimum_coverage <= 1.0:
         raise MetricsError(f"Minimum coverage must be in (0, 1], got {minimum_coverage}")
+    # A day without values (e.g. from daily_indicators) is not a day with data.
+    daily = daily.dropna("time", how="all")
     _check_daily_time(daily)
     means = daily.resample(time="MS").mean(keep_attrs=True)
 

@@ -20,6 +20,10 @@ Rules (research plan, section 4; checked on downloaded OSI SAF files, 2026-11-25
 * Cells flagged ``max_ice_climo`` (bit 128) lie where ice is climatologically impossible
   in that month. A missing value there cannot hide ice, so gaps are also reported for
   the rest of the ocean ("ice possible"), where they can bias the indicators.
+* A day without any valid concentration in the domain is **not observed**: the file
+  has the time step but only fill values, flags included (found in the interim record:
+  2024-09-12..17 and 2025-09-25..28). Such a day is a missing day, never a day without
+  ice; ``observed`` marks it.
 """
 
 from __future__ import annotations
@@ -107,6 +111,8 @@ def normalize(
     ``ice_possible``
         True for ocean cells not flagged ``max_ice_climo``: ice may occur there, so a
         missing value may hide ice. Without flags, every ocean cell.
+    ``observed``
+        Per day: True when at least one cell of the domain has a valid concentration.
     """
     if "latitude" not in ds.coords:
         raise QCError("A 'latitude' coordinate is needed to apply the study domain")
@@ -146,6 +152,7 @@ def normalize(
             "missing": missing,
             "interpolated": ocean & sic.notnull() & interpolated,
             "ice_possible": ocean & ~ice_impossible,
+            "observed": sic.notnull().any([d for d in sic.dims if d != "time"]),
         },
         attrs={"minimum_latitude": minimum_latitude},
     )

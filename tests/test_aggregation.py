@@ -323,3 +323,32 @@ def test_a_file_without_days_adds_nothing(tmp_path: Path) -> None:
     daily = daily_indicators_from_files([march, april], open_dataset=open_without_days)
 
     assert _iso(daily["time"]) == ["1986-03-28"]
+
+
+def test_days_without_data_are_dropped_from_the_series(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = _write_month(tmp_path / "a.nc", ["2024-09-11", "2024-09-12", "2024-09-18"], 40.0)
+    with xr.open_dataset(path) as ds:
+        emptied = ds.load()
+    emptied["ice_conc"][1] = np.nan
+    emptied["status_flag"][1] = np.nan
+    emptied.to_netcdf(tmp_path / "b.nc", engine="h5netcdf")
+
+    with caplog.at_level("WARNING", logger="arctic_sea_ice.metrics"):
+        daily = daily_indicators_from_files([tmp_path / "b.nc"])
+
+    assert _iso(daily["time"]) == ["2024-09-11", "2024-09-18"]
+    assert bool(daily["extent"].notnull().all())
+    assert "2024-09-12" in caplog.text
+
+
+def test_monthly_means_do_not_count_days_without_values() -> None:
+    days = _month_days("2012-01")
+    values = np.full(days.size, 3.0)
+    values[:25] = np.nan  # only 6 days with values, all in the second half
+
+    monthly = monthly_means(_daily(days, values))
+
+    assert monthly["n_days"].values.tolist() == [6]
+    assert np.isnan(monthly["extent"].values[0])

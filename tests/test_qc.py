@@ -249,3 +249,32 @@ def test_daily_summary_without_ocean_has_undefined_fraction() -> None:
     fraction = daily_summary(normalize(ds))["missing_fraction"]
 
     assert bool(fraction.isnull().all())
+
+
+# --- Days without data --------------------------------------------------------------
+
+
+def test_day_of_fill_values_is_not_observed() -> None:
+    # As in the interim record on 2024-09-12..17: the time step exists, all values NaN,
+    # flags included.
+    conc = np.asarray(CONC, dtype=float)
+    flags = np.asarray(FLAGS, dtype=np.float32)
+    conc[1], flags[1] = NAN, NAN
+
+    result = normalize(_dataset(conc, flags))
+
+    assert result["observed"].values.tolist() == [True, False]
+    assert result["observed"].dims == ("time",)
+
+
+def test_values_outside_the_domain_do_not_make_a_day_observed() -> None:
+    conc = np.full((2, 2, 3), NAN)
+    conc[:, 0, :] = 50.0  # 38 N only
+
+    result = normalize(_dataset(conc, np.zeros((2, 2, 3))))
+
+    assert result["observed"].values.tolist() == [False, False]
+
+
+def test_days_with_data_are_observed(result: xr.Dataset) -> None:
+    assert result["observed"].values.tolist() == [True, True]

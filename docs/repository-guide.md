@@ -12,15 +12,17 @@ arctic-sea-ice/
 ├── .github/workflows/ci.yml   CI: lock check, pre-commit, mypy, pytest
 ├── configs/
 │   ├── analysis.yaml          analysis parameters (threshold, baseline, regions, output)
+│   ├── benchmarks.yaml        published reference values and the NSIDC Sea Ice Index
 │   ├── data_manifest.yaml     generated data manifest (datasets, versions, schema)
 │   ├── ingest.yaml            what to download (series, versions, periods)
 │   └── regions.geojson        sea ice regions (longitude/latitude polygons)
 ├── data/raw/                  downloaded monthly NetCDF files (ignored by Git)
 ├── data/processed/            tables rebuilt by the pipeline (ignored by Git)
+├── data/external/             NSIDC Sea Ice Index copies (ignored by Git)
 ├── docs/                      research plan (PDF), scientific scope, provenance, this guide
 ├── src/arctic_sea_ice/        the Python package: catalog.py, ingest.py, qc.py, grid.py,
 │                              metrics.py, regions.py, climatology.py, pipeline.py,
-│                              trends.py
+│                              trends.py, benchmark.py, comparison.py
 ├── tests/                     pytest test suite
 ├── .pre-commit-config.yaml    pre-commit hooks
 ├── pyproject.toml             project metadata, dependencies, tool configuration

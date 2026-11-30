@@ -12,8 +12,10 @@ from arctic_sea_ice.metrics import (
     EXTENT_THRESHOLD,
     UNITS,
     MetricsError,
+    daily_area,
     daily_coverage,
     daily_extent,
+    daily_indicators,
 )
 from arctic_sea_ice.qc import StatusFlag, normalize
 
@@ -176,3 +178,82 @@ def test_coverage_variables_have_units(normalized: xr.Dataset) -> None:
     coverage = daily_coverage(normalized, _area())
 
     assert {da.attrs["units"] for da in coverage.data_vars.values()} == {UNITS}
+
+
+# --- Area ---------------------------------------------------------------------------
+
+
+def test_area_weights_cell_area_by_concentration(normalized: xr.Dataset) -> None:
+    area = daily_area(normalized, _area())
+
+    # Day 1: 0.15*1 + 0.149*2 + 1.0*4 + 0.0*5 + 0.5*6 (the gap, 3, is left out).
+    # Day 2: 0.20*2 + 0.10*3 + 0.16*5 + 0.30*6 (land and the gap are left out).
+    assert area.values.tolist() == pytest.approx([7.448, 3.3], rel=1e-6)
+    assert area.name == "area"
+    assert area.attrs["units"] == UNITS
+
+
+def test_area_below_15_percent_can_be_left_out(normalized: xr.Dataset) -> None:
+    area = daily_area(normalized, _area(), minimum_concentration=0.15)
+
+    assert area.values.tolist() == pytest.approx([7.15, 3.0], rel=1e-6)
+    assert area.attrs["minimum_concentration"] == 0.15
+
+
+@pytest.mark.parametrize("minimum", [-0.1, 1.5, 15.0])
+def test_invalid_minimum_concentration_is_rejected(normalized: xr.Dataset, minimum: float) -> None:
+    with pytest.raises(MetricsError, match="Minimum concentration"):
+        daily_area(normalized, _area(), minimum_concentration=minimum)
+
+
+def test_area_never_exceeds_extent_and_differs_from_it(normalized: xr.Dataset) -> None:
+    extent = daily_extent(normalized, _area())
+    area = daily_area(normalized, _area(), minimum_concentration=EXTENT_THRESHOLD)
+
+    assert bool((area <= extent).all())
+    assert bool((area < extent).all())
+
+
+def test_area_equals_extent_for_full_ice_cover() -> None:
+    normalized = normalize(_dataset(np.full((2, 2, 3), 100.0), np.zeros((2, 2, 3))))
+
+    extent = daily_extent(normalized, _area())
+    area = daily_area(normalized, _area())
+
+    assert area.values.tolist() == pytest.approx(extent.values.tolist())
+    assert extent.values.tolist() == pytest.approx([21.0, 21.0])
+
+
+def test_missing_cells_add_no_area(normalized: xr.Dataset) -> None:
+    conc = np.asarray(CONC)
+    conc[0, 0, 2] = 0.0  # the gap of day 1 becomes open water
+
+    assert daily_area(normalize(_dataset(conc)), _area()).values[0] == pytest.approx(
+        daily_area(normalized, _area()).values[0]
+    )
+
+
+# --- All daily indicators -----------------------------------------------------------
+
+
+def test_daily_indicators_keep_extent_and_area_separate(normalized: xr.Dataset) -> None:
+    daily = daily_indicators(normalized, _area())
+
+    assert set(daily.data_vars) == {
+        "extent",
+        "area",
+        "ocean_area",
+        "missing_area",
+        "missing_area_ice_possible",
+    }
+    assert daily["extent"].values.tolist() == pytest.approx([11.0, 13.0])
+    assert daily["area"].values.tolist() == pytest.approx([7.448, 3.3], rel=1e-6)
+    assert all(da.attrs["units"] == UNITS for da in daily.data_vars.values())
+    assert daily["extent"].attrs["threshold"] == EXTENT_THRESHOLD
+
+
+def test_daily_indicators_pass_their_options_on(normalized: xr.Dataset) -> None:
+    daily = daily_indicators(normalized, _area(), threshold=0.2, area_minimum_concentration=0.15)
+
+    assert daily["extent"].values.tolist() == pytest.approx([10.0, 8.0])
+    assert daily["area"].values.tolist() == pytest.approx([7.15, 3.0], rel=1e-6)

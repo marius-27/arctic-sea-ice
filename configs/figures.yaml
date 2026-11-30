@@ -1,0 +1,22 @@
+# Figures of the research report (research plan, stage 9).
+#
+# Read by `uv run python -m arctic_sea_ice.figures`. Every figure carries its units,
+# a legend and its provenance (datasets, period, required credits).
+
+# Where figures and the map cache are written (ignored by Git).
+output_directory: data/processed/figures
+
+# Calendar months shown: the annual maximum (March) and minimum (September) seasons.
+months: [3, 9]
+
+# Trend period, fixed in advance: the complete core period.
+trend_period: [1979, 2024]
+
+# Trend maps: cells need a monthly mean in this fraction of the years of the period.
+minimum_year_fraction: 0.8
+
+# Southern edge of the polar maps (degrees north).
+map_minimum_latitude: 50
+
+# Colour scale limit of the trend maps, in percentage points of concentration per decade.
+map_trend_limit: 20

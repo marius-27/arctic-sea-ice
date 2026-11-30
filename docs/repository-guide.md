@@ -19,7 +19,8 @@ arctic-sea-ice/
 ├── data/processed/            tables rebuilt by the pipeline (ignored by Git)
 ├── docs/                      research plan (PDF), scientific scope, provenance, this guide
 ├── src/arctic_sea_ice/        the Python package: catalog.py, ingest.py, qc.py, grid.py,
-│                              metrics.py, regions.py, climatology.py, pipeline.py
+│                              metrics.py, regions.py, climatology.py, pipeline.py,
+│                              trends.py
 ├── tests/                     pytest test suite
 ├── .pre-commit-config.yaml    pre-commit hooks
 ├── pyproject.toml             project metadata, dependencies, tool configuration
@@ -30,7 +31,6 @@ Planned additions (research plan, section 9), created in the stage that first ne
 
 | Path | Contents | Stage |
 |---|---|---|
-| `src/arctic_sea_ice/` | `trends.py` | trend statistics |
 | `notebooks/` | `01_explore.ipynb`, `02_research.ipynb` | exploration and research |
 | `reports/` | `results.md`, `methods.md`, `comparison.csv` | benchmark and final report |
 | `reports/figures/` | versioned figures (no raw data) | maps and dashboard |

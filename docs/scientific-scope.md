@@ -95,9 +95,22 @@ before any download.
    per region; a calendar month needs values in at least 24 of the 30 years.
    Anomaly = observed value − baseline mean for the same month, also given as a
    percentage of that mean.
-6. **Statistical inference.** OLS trend with confidence intervals, Theil–Sen
-   estimator, Mann–Kendall test with treatment of autocorrelation. Comparison intervals
-   are fixed in advance, not chosen after seeing the results.
+6. **Statistical inference.** On yearly series (e.g. the September mean of each year),
+   over periods fixed in advance, not chosen after seeing the results:
+   - OLS slope with a 95 % Student t interval;
+   - Theil–Sen slope (median of pairwise slopes, robust to single extreme years) with
+     the Sen (1968) interval, and the Mann–Kendall test;
+   - autocorrelation: year-to-year persistence makes plain intervals too narrow. OLS
+     uses the effective number of years of Santer et al. (2000), Mann–Kendall and
+     Theil–Sen the variance correction of Yue and Wang (2004). Both variants are
+     reported side by side; a negative lag-1 autocorrelation never narrows an interval.
+
+   Years without a value are left out and listed. Slopes are reported per decade, in
+   10^6 km² and as a percentage of a reference mean. On synthetic series with a known
+   slope (46 years, 400 draws) the plain 95 % intervals hold the true slope about 94 %
+   of the time for independent noise but only about two thirds of the time for
+   persistent noise (AR(1), φ = 0.6); the corrected ones about 90 %
+   (`tests/test_trend_simulation.py`).
 7. **Sensitivity.** Concentration thresholds of 10 / 15 / 20 %, different grids and
    masks, missing coverage, aggregation method, and comparison with NSIDC.
 

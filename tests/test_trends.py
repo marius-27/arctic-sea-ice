@@ -13,6 +13,10 @@ from arctic_sea_ice.trends import (
     CONFIDENCE,
     MINIMUM_YEARS,
     TrendError,
+    _effective_years,
+    _variance_factor,
+    autocorrelation_sensitivity,
+    lag1_autocorrelation,
     mann_kendall,
     ols_trend,
     theil_sen_trend,
@@ -313,3 +317,138 @@ def test_mann_kendall_follows_the_period() -> None:
 
     assert mann_kendall(series, end=1999).s > 0
     assert mann_kendall(series, start=2000).s < 0
+
+
+# --- Autocorrelation ----------------------------------------------------------------
+
+
+def _ar1(phi: float, n: int, seed: int = 0, sigma: float = 0.4) -> np.ndarray:
+    """AR(1) noise: each year keeps ``phi`` of the previous year's anomaly."""
+    rng = np.random.default_rng(seed)
+    noise = rng.normal(0, sigma, n)
+    out = np.empty(n)
+    out[0] = noise[0] / np.sqrt(1 - phi**2)
+    for i in range(1, n):
+        out[i] = phi * out[i - 1] + noise[i]
+    return out
+
+
+def _persistent(phi: float = 0.7, seed: int = 0) -> xr.DataArray:
+    return _series(7.0 - 0.08 * (YEARS - 1979) + _ar1(phi, YEARS.size, seed))
+
+
+def test_lag1_autocorrelation_of_known_series() -> None:
+    years = np.arange(5000.0)
+
+    assert lag1_autocorrelation(years, _ar1(0.6, years.size)) == pytest.approx(0.6, abs=0.03)
+    alternating = np.where(years % 2 == 0, 1.0, -1.0)
+    assert lag1_autocorrelation(years, alternating) == pytest.approx(-1.0, abs=1e-3)
+    assert lag1_autocorrelation(years[:10], np.ones(10)) == 0.0
+
+
+def test_lag1_autocorrelation_pairs_only_consecutive_years() -> None:
+    # Pairs across the gap (2002 -> 2010) would add a strongly negative product.
+    years = np.array([2000.0, 2001.0, 2002.0, 2010.0, 2011.0, 2012.0])
+    values = np.array([1.0, 1.0, 1.0, -1.0, -1.0, -1.0])
+
+    assert lag1_autocorrelation(years, values) == pytest.approx(1.0)
+
+
+def test_effective_years_and_variance_factor() -> None:
+    assert _effective_years(46, 0.5) == pytest.approx(46 * 0.5 / 1.5)
+    assert _effective_years(46, -0.3) == 46.0
+    # 1 + 2 [(1 - 1/3) 0.5 + (1 - 2/3) 0.25]
+    assert _variance_factor(3, 0.5) == pytest.approx(1 + 2 * (2 / 3 * 0.5 + 1 / 3 * 0.25))
+    assert _variance_factor(46, 0.0) == 1.0
+    assert _variance_factor(46, -0.4) == 1.0
+
+
+def test_ols_interval_widens_for_persistent_noise() -> None:
+    series = _persistent()
+
+    plain = ols_trend(series)
+    adjusted = ols_trend(series, autocorrelation=True)
+
+    assert adjusted.method == "ols_ar1"
+    assert adjusted.slope == plain.slope
+    assert adjusted.high - adjusted.low > 1.5 * (plain.high - plain.low)
+    assert adjusted.p_value > plain.p_value
+    assert adjusted.lag1_autocorrelation is not None
+    assert adjusted.lag1_autocorrelation > 0.3
+    assert adjusted.effective_years is not None
+    assert adjusted.effective_years < adjusted.n_years
+    assert plain.lag1_autocorrelation is None
+
+
+def test_negative_autocorrelation_leaves_the_ols_interval_unchanged() -> None:
+    alternating = np.where(YEARS % 2 == 0, 0.3, -0.3)
+    series = _series(7.0 - 0.08 * (YEARS - 1979) + alternating)
+
+    plain = ols_trend(series)
+    adjusted = ols_trend(series, autocorrelation=True)
+
+    assert adjusted.lag1_autocorrelation is not None
+    assert adjusted.lag1_autocorrelation < 0
+    assert adjusted.effective_years == adjusted.n_years
+    assert (adjusted.low, adjusted.high, adjusted.p_value) == pytest.approx(
+        (plain.low, plain.high, plain.p_value)
+    )
+
+
+def test_too_few_effective_years_are_rejected() -> None:
+    # A hump: residuals rise then fall, r1 = 0.74, so n_eff = 12 (0.26) / (1.74) = 1.8.
+    values = np.array([0.0, 1, 2, 3, 4, 5, 5, 4, 3, 2, 1, 0])
+    series = _series(values, np.arange(2000, 2012))
+
+    with pytest.raises(TrendError, match="effective years"):
+        ols_trend(series, autocorrelation=True)
+
+
+def test_mann_kendall_variance_grows_with_persistence() -> None:
+    series = _persistent()
+
+    plain = mann_kendall(series)
+    adjusted = mann_kendall(series, autocorrelation=True)
+
+    assert adjusted.s == plain.s
+    assert adjusted.variance_factor > 1
+    assert adjusted.variance == pytest.approx(plain.variance * adjusted.variance_factor)
+    assert abs(adjusted.z) < abs(plain.z)
+    assert adjusted.p_value > plain.p_value
+    assert plain.variance_factor == 1.0
+
+
+def test_theil_sen_interval_widens_but_the_slope_stays() -> None:
+    series = _persistent()
+
+    plain = theil_sen_trend(series)
+    adjusted = theil_sen_trend(series, autocorrelation=True)
+
+    assert adjusted.method == "theil_sen_ar1"
+    assert adjusted.slope == plain.slope
+    assert adjusted.low < plain.low
+    assert adjusted.high > plain.high
+    assert adjusted.p_value > plain.p_value
+    assert adjusted.effective_years is not None
+    assert adjusted.effective_years < adjusted.n_years
+
+
+def test_sen_interval_without_correction_is_the_scipy_one() -> None:
+    # Negative autocorrelation: no correction, so the own interval must equal scipy's.
+    alternating = np.where(YEARS % 2 == 0, 0.3, -0.3)
+    series = _series(7.0 - 0.08 * (YEARS - 1979) + alternating + 0.05 * np.cos(YEARS))
+
+    plain = theil_sen_trend(series)
+    adjusted = theil_sen_trend(series, autocorrelation=True)
+
+    assert (adjusted.low, adjusted.high) == pytest.approx((plain.low, plain.high))
+
+
+def test_sensitivity_table_has_all_four_variants() -> None:
+    trends = autocorrelation_sensitivity(_persistent(), start=1979, end=2024)
+
+    assert [trend.method for trend in trends] == ["ols", "ols_ar1", "theil_sen", "theil_sen_ar1"]
+    assert all(trend.first_year == 1979 and trend.last_year == 2024 for trend in trends)
+    record = trends[1].as_record()
+    assert record["lag1_autocorrelation"] == trends[1].lag1_autocorrelation
+    assert record["effective_years"] == trends[1].effective_years

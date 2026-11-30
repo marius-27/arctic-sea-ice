@@ -40,4 +40,5 @@ docs/roadmap.txt
 data/raw/
 data/interim/
 data/processed/
+data/external/
 .cache/

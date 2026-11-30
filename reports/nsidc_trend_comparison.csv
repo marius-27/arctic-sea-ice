@@ -1,0 +1,5 @@
+month,method,first_year,last_year,own_per_decade,own_low_per_decade,own_high_per_decade,reference_per_decade,reference_low_per_decade,reference_high_per_decade,difference_per_decade,intervals_overlap
+3,ols,1979,2024,-0.349618,-0.407013,-0.292222,-0.374369,-0.432816,-0.315923,0.0247519,True
+3,theil_sen,1979,2024,-0.354521,-0.406202,-0.290002,-0.376471,-0.426667,-0.307143,0.0219497,True
+9,ols,1979,2024,-0.740275,-0.847419,-0.63313,-0.778736,-0.895246,-0.662225,0.0384612,True
+9,theil_sen,1979,2024,-0.727798,-0.823698,-0.627897,-0.76,-0.86875,-0.65,0.0322024,True

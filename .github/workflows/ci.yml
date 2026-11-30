@@ -36,3 +36,15 @@ jobs:
 
       - name: Tests with coverage
         run: uv run pytest --cov --cov-report=term-missing
+
+      - name: Package the research report
+        run: |
+          uv run --locked python -m arctic_sea_ice.report --archive dist/arctic-sea-ice-report.zip
+          uv run --locked python -m zipfile -t dist/arctic-sea-ice-report.zip
+
+      - name: Upload the research report
+        uses: actions/upload-artifact@v4
+        with:
+          name: arctic-sea-ice-report
+          path: dist/arctic-sea-ice-report.zip
+          if-no-files-found: error

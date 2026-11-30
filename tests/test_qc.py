@@ -148,6 +148,30 @@ def test_interpolated_values_are_kept_and_marked(result: xr.Dataset) -> None:
     assert _north(result["interpolated"], 1) == [False, False, True]
 
 
+def test_climatologically_ice_free_cells_are_not_ice_possible() -> None:
+    flags = np.asarray(FLAGS, dtype=np.float32)
+    flags[0, 1, :] = [CLIMO, FILTERED | CLIMO, CLIMO]  # day 1, north row
+
+    result = normalize(_dataset(CONC, flags))
+
+    # Still ocean (with a real zero and a missing value), but ice cannot occur there.
+    assert _north(result["ocean"], 0) == [True, True, True]
+    assert _north(result["ice_possible"], 0) == [False, False, False]
+    assert _north(result["missing"], 0) == [False, False, True]
+
+
+def test_ice_possible_is_limited_to_the_ocean(result: xr.Dataset) -> None:
+    assert _north(result["ice_possible"], 0) == [True, True, True]
+    assert _north(result["ice_possible"], 1) == [False, False, True]
+    assert not bool(result["ice_possible"].sel(latitude=38.0).any())
+
+
+def test_without_flags_all_ocean_is_ice_possible() -> None:
+    result = normalize(_dataset(CONC, FLAGS).drop_vars("status_flag"), flags=None)
+
+    assert bool((result["ice_possible"] == result["ocean"]).all())
+
+
 def test_cells_south_of_the_domain_are_excluded(result: xr.Dataset) -> None:
     south = result.sel(latitude=38.0)
 

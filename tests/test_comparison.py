@@ -28,13 +28,18 @@ from arctic_sea_ice.comparison import (
     BLOCKED,
     COMPARED,
     PRODUCT_WARNING,
+    STEP_REFERENCE_YEARS,
     OwnResults,
     compare_annual_minima,
     compare_monthly_series,
     compare_published,
     compare_trends,
+    difference_drift,
+    discrepancy_by_month,
     main,
+    product_changes,
     run_comparison,
+    transition_steps,
 )
 from arctic_sea_ice.metrics import UNITS
 from arctic_sea_ice.pipeline import DEFAULT_ANALYSIS_PATH, TOTAL
@@ -297,13 +302,22 @@ def _rows(path: Path) -> list[dict[str, str]]:
 def test_comparison_tables_are_written(workspace: dict[str, Path]) -> None:
     written = run_comparison(workspace["benchmarks"], workspace["analysis"])
 
+    # No product change in the synthetic series: no step table.
     assert sorted(path.name for path in written) == [
         "comparison.csv",
         "comparison_provenance.json",
+        "nsidc_discrepancy_by_month.csv",
+        "nsidc_discrepancy_drift.csv",
         "nsidc_minima_comparison.csv",
         "nsidc_monthly_comparison.csv",
         "nsidc_trend_comparison.csv",
     ]
+    by_month = _rows(workspace["out"] / "nsidc_discrepancy_by_month.csv")
+    assert [int(row["month"]) for row in by_month] == list(range(1, 13))
+    assert all(abs(float(row["mean_difference"]) + OFFSET) < 0.01 for row in by_month)
+    drift = _rows(workspace["out"] / "nsidc_discrepancy_drift.csv")
+    assert [int(row["month"]) for row in drift] == [3, 9]
+    assert all(abs(float(row["drift_per_decade"])) < 0.01 for row in drift)
     published = {row["id"]: row for row in _rows(workspace["out"] / "comparison.csv")}
     assert published["nsidc_record_minimum_2012"]["status"] == COMPARED
     assert published["nsidc_minimum_2026"]["status"] == BLOCKED
@@ -340,3 +354,144 @@ def test_command_line_without_the_pipeline_output(
 
     assert stopped.value.code == 1
     assert "arctic_sea_ice.pipeline" in capsys.readouterr().err
+
+
+# --- Discrepancy diagnostics --------------------------------------------------------
+
+
+def _with_products(gap: float = 1.5) -> OwnResults:
+    """Own series from two products (change in 2021) with a constant coastal gap."""
+    daily = _daily()
+    days = daily["time"].values
+    product = np.where(days < np.datetime64("2021-01-01"), "CDR", "ICDR")
+    daily = daily.assign_coords(dataset_id=("time", product))
+    daily["missing_area_ice_possible"] = xr.full_like(daily["extent"], gap)
+    return OwnResults(daily, 0.15, 0.0, (1, 5), 0.25)
+
+
+def _reference(own: OwnResults, offset, *, source_change: int | None = None) -> xr.Dataset:
+    """Reference = own monthly extent minus ``offset(time)`` (a known difference)."""
+    reference = own.monthly[["extent"]].copy()
+    reference["extent"] = reference["extent"] - offset(reference["time"])
+    labels = np.full(reference.sizes["time"], "OLD")
+    if source_change is not None:
+        labels[reference["time"].dt.year.values >= source_change] = "NEW"
+    return reference.assign_coords(source_dataset=("time", labels))
+
+
+def test_discrepancy_by_month_against_the_coastal_gaps() -> None:
+    own = _with_products(gap=1.5)
+    # The reference is higher by 1.2 in March, 0.3 in September, 0.6 otherwise.
+    month_offset = {3: -1.2, 9: -0.3}
+
+    def offset(time):
+        return xr.DataArray(
+            [month_offset.get(int(m), -0.6) for m in time.dt.month.values], dims="time"
+        )
+
+    result = discrepancy_by_month(own, _reference(own, offset))
+
+    assert result["month"].values.tolist() == list(range(1, 13))
+    assert float(result["mean_difference"].sel(month=3)) == pytest.approx(-1.2)
+    assert float(result["mean_difference"].sel(month=9)) == pytest.approx(-0.3)
+    assert float(result["std_difference"].sel(month=9)) == pytest.approx(0.0, abs=1e-12)
+    assert float(result["correlation"].sel(month=9)) == pytest.approx(1.0)
+    assert float(result["gap_ice_possible"].sel(month=3)) == pytest.approx(1.5)
+    assert float(result["gap_share"].sel(month=3)) == pytest.approx(1.2 / 1.5)
+    assert bool(result["within_gaps"].all())
+    assert result["n_years"].sel(month=9).item() == 47  # 1979-2025
+    assert result["n_years"].sel(month=12).item() == 46  # December 2025 not covered
+
+
+def test_a_difference_larger_than_the_gaps_is_not_explained_by_them() -> None:
+    own = _with_products(gap=0.2)
+
+    result = discrepancy_by_month(own, _reference(own, lambda time: -0.5))
+
+    assert not bool(result["within_gaps"].any())
+    assert float(result["gap_share"].sel(month=1)) == pytest.approx(2.5)
+
+
+def test_without_gap_information_nothing_is_claimed() -> None:
+    own = _own()
+
+    result = discrepancy_by_month(own, _reference(own, lambda time: -0.5))
+
+    assert bool(result["gap_share"].isnull().all())
+    assert not bool(result["within_gaps"].any())
+
+
+def test_product_changes_on_both_sides() -> None:
+    own = _with_products()
+
+    changes = product_changes(own, _reference(own, lambda time: 0.0, source_change=2025))
+
+    assert changes == [
+        {"side": "own", "year": 2021, "from": "CDR", "to": "ICDR"},
+        {"side": "reference", "year": 2025, "from": "OLD", "to": "NEW"},
+    ]
+
+
+def test_months_without_a_reference_source_are_not_a_change() -> None:
+    own = _own()
+    reference = _reference(own, lambda time: 0.0)
+    labels = reference["source_dataset"].values.copy()
+    labels[100:102] = ""  # like the -9999 rows of December 1987 and January 1988
+    reference = reference.assign_coords(source_dataset=("time", labels))
+
+    assert product_changes(own, reference) == []
+
+
+def test_a_step_at_a_product_change_is_measured() -> None:
+    own = _with_products()
+
+    def offset(time):
+        # From 2021 the reference falls 0.2 below the own series: a step of +0.2.
+        return xr.where(time.dt.year >= 2021, 0.2, 0.0)
+
+    (step,) = transition_steps(own, _reference(own, offset))
+
+    assert (step["side"], step["year"]) == ("own", 2021)
+    assert step["step"] == pytest.approx(0.2)
+    assert step["months_before"] == 12 * STEP_REFERENCE_YEARS
+    assert step["months_after"] == 57  # 2021-01 to 2025-09
+
+
+def test_no_step_without_a_shift() -> None:
+    own = _with_products()
+    rng = np.random.default_rng(0)
+    noise = rng.normal(0, 0.05, own.monthly.sizes["time"])
+
+    (step,) = transition_steps(own, _reference(own, lambda time: xr.DataArray(noise, dims="time")))
+
+    assert abs(step["step"]) < 0.03
+    assert step["p_value"] > 0.05
+
+
+def test_each_step_ends_at_the_next_change() -> None:
+    own = _with_products()
+
+    steps = transition_steps(own, _reference(own, lambda time: 0.0, source_change=2025))
+
+    assert [(s["side"], s["year"], s["months_after"]) for s in steps] == [
+        ("own", 2021, 48),  # 2021-2024, before the reference changes in 2025
+        ("reference", 2025, 9),
+    ]
+
+
+def test_drift_of_the_difference_explains_the_trend_difference() -> None:
+    own = _own()
+
+    def offset(time):
+        # The difference grows by 0.004 per year: trends drift apart by 0.04 per decade.
+        return 0.004 * (time.dt.year - 1979)
+
+    series = compare_monthly_series(own, _reference(own, offset), 9)
+
+    drift = difference_drift(series, 1979, 2024)
+    (ols, _) = compare_trends(series, 1979, 2024)
+
+    assert drift["drift_per_decade"] == pytest.approx(0.04)
+    assert ols["difference_per_decade"] == pytest.approx(drift["drift_per_decade"])
+    assert drift["month"] == 9
+    assert drift["drift_low_per_decade"] <= 0.04 <= drift["drift_high_per_decade"]

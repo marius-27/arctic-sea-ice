@@ -25,8 +25,17 @@ Usage, after the pipeline and the benchmark download::
     uv run python -m arctic_sea_ice.comparison
 
 writes ``comparison.csv`` (published values), ``nsidc_monthly_comparison.csv``,
-``nsidc_trend_comparison.csv``, ``nsidc_minima_comparison.csv`` and
-``comparison_provenance.json`` to the output directory of ``configs/analysis.yaml``.
+``nsidc_trend_comparison.csv``, ``nsidc_minima_comparison.csv``, the discrepancy
+diagnostics (``nsidc_discrepancy_by_month.csv``, ``nsidc_discrepancy_drift.csv``,
+``nsidc_discrepancy_steps.csv``) and ``comparison_provenance.json`` to the output
+directory of ``configs/analysis.yaml``.
+
+**Discrepancy diagnostics** explain differences, never remove them: the mean difference
+of each calendar month next to the own area of coastal gaps where ice is possible
+(cells the reference counts but this record leaves without a value), the drift of the
+yearly difference (why the trends differ), and the step of the difference at each
+change of source product on either side (CDR to interim record here in 2021; NSIDC-0051
+to NSIDC-0803 in 2025).
 """
 
 from __future__ import annotations
@@ -43,6 +52,7 @@ from typing import Any
 
 import numpy as np
 import xarray as xr
+from scipy import stats
 
 from arctic_sea_ice.benchmark import (
     DEFAULT_BENCHMARKS_PATH,
@@ -407,6 +417,165 @@ def compare_trends(
     return rows
 
 
+# --- Discrepancy diagnostics --------------------------------------------------------
+
+# Years before a product change used as the reference for its step.
+STEP_REFERENCE_YEARS = 10
+
+
+def _monthly_differences(own: OwnResults, reference: xr.Dataset) -> xr.Dataset:
+    """Own minus reference extent over the months both have, with the own coastal gaps."""
+    own_monthly, reference_monthly = xr.align(own.monthly, reference, join="inner")
+    difference = own_monthly["extent"] - reference_monthly["extent"]
+    if "missing_area_ice_possible" in own_monthly:
+        gaps = own_monthly["missing_area_ice_possible"]
+    else:
+        gaps = xr.full_like(difference, np.nan)
+    data = xr.Dataset(
+        {
+            "own": own_monthly["extent"],
+            "reference": reference_monthly["extent"],
+            "difference": difference,
+            "gap_ice_possible": gaps,
+        }
+    )
+    return data.isel(time=np.flatnonzero(np.isfinite(difference.values)))
+
+
+def discrepancy_by_month(own: OwnResults, reference: xr.Dataset) -> xr.Dataset:
+    """Per calendar month: mean, spread and RMS of the extent difference (own - reference),
+    the correlation of the two series, and the own area of coastal gaps where ice is
+    possible.
+
+    ``gap_share`` is the part of that gap area the mean difference amounts to; a
+    difference no larger than the gaps (``within_gaps``) can be explained by them, since
+    those cells are counted by the reference but have no value here.
+    """
+    differences = _monthly_differences(own, reference)
+    names = (
+        "mean_difference",
+        "std_difference",
+        "rms_difference",
+        "correlation",
+        "gap_ice_possible",
+        "gap_share",
+    )
+    rows: dict[str, list[float]] = {name: [] for name in names}
+    n_years, within = [], []
+    for month in range(1, 13):
+        selected = differences.isel(
+            time=np.flatnonzero(differences["time"].dt.month.values == month)
+        )
+        values = selected["difference"].values
+        count = values.size
+        mean = float(np.mean(values)) if count else np.nan
+        gap = float(np.mean(selected["gap_ice_possible"].values)) if count else np.nan
+        rows["mean_difference"].append(mean)
+        rows["std_difference"].append(float(np.std(values, ddof=1)) if count > 1 else np.nan)
+        rows["rms_difference"].append(float(np.sqrt(np.mean(values**2))) if count else np.nan)
+        rows["correlation"].append(
+            float(np.corrcoef(selected["own"].values, selected["reference"].values)[0, 1])
+            if count > 2
+            else np.nan
+        )
+        rows["gap_ice_possible"].append(gap)
+        rows["gap_share"].append(-mean / gap if gap > 0 else np.nan)
+        n_years.append(int(count))
+        within.append(bool(np.isfinite(gap) and abs(mean) <= gap))
+    dataset = xr.Dataset(
+        {name: ("month", np.asarray(values)) for name, values in rows.items()},
+        coords={"month": np.arange(1, 13)},
+        attrs={"units": "1e6 km2", "difference": "own - reference"},
+    )
+    dataset["n_years"] = ("month", np.asarray(n_years))
+    dataset["within_gaps"] = ("month", np.asarray(within))
+    return dataset
+
+
+def product_changes(own: OwnResults, reference: xr.Dataset) -> list[dict[str, Any]]:
+    """Years in which either series switches to another source product."""
+    changes = []
+    sources = (("own", own.daily, "dataset_id"), ("reference", reference, "source_dataset"))
+    for side, data, name in sources:
+        if name not in data.coords and name not in data:
+            continue
+        labels = data[name]
+        values = np.asarray(labels.values).astype(str)
+        years = labels["time"].dt.year.values
+        known = values != ""
+        values, years = values[known], years[known]
+        for position in np.flatnonzero(values[1:] != values[:-1]) + 1:
+            changes.append(
+                {
+                    "side": side,
+                    "year": int(years[position]),
+                    "from": str(values[position - 1]),
+                    "to": str(values[position]),
+                }
+            )
+    return sorted(changes, key=lambda change: change["year"])
+
+
+def transition_steps(own: OwnResults, reference: xr.Dataset) -> list[dict[str, Any]]:
+    """Step of the deseasonalised difference at each product change.
+
+    Differences minus their calendar-month mean over the ``STEP_REFERENCE_YEARS`` years
+    before the change, compared after the change up to the next change or the end of
+    the common data (Welch t-test). A step near zero means the change does not shift
+    one series against the other. With few months after a change the test has little
+    power: the p-value is reported, not turned into a verdict.
+    """
+    differences = _monthly_differences(own, reference)
+    years = differences["time"].dt.year.values
+    months = differences["time"].dt.month.values
+    values = differences["difference"].values
+    changes = product_changes(own, reference)
+    steps = []
+    for position, change in enumerate(changes):
+        year = change["year"]
+        before = (years >= year - STEP_REFERENCE_YEARS) & (years < year)
+        later = [c["year"] for c in changes[position + 1 :] if c["year"] > year]
+        after = (years >= year) & (years < (later[0] if later else years.max() + 1))
+        seasonal = {m: values[before & (months == m)].mean() for m in np.unique(months[before])}
+        anomalies = np.array(
+            [
+                v - seasonal[m] if m in seasonal else np.nan
+                for v, m in zip(values, months, strict=True)
+            ]
+        )
+        reference_part = anomalies[before & np.isfinite(anomalies)]
+        after_part = anomalies[after & np.isfinite(anomalies)]
+        p_value = np.nan
+        if after_part.size > 1 and reference_part.size > 1:
+            p_value = float(stats.ttest_ind(after_part, reference_part, equal_var=False).pvalue)
+        step = float(after_part.mean() - reference_part.mean()) if after_part.size else np.nan
+        steps.append(
+            {
+                **change,
+                "step": step,
+                "months_before": int(reference_part.size),
+                "months_after": int(after_part.size),
+                "p_value": p_value,
+            }
+        )
+    return steps
+
+
+def difference_drift(series: xr.Dataset, start: int, end: int) -> dict[str, Any]:
+    """OLS trend of the yearly difference: how far the two trends drift apart."""
+    trend = ols_trend(series["difference"], start=start, end=end)
+    low, high = trend.interval_per_decade
+    return {
+        "month": series.attrs.get("month"),
+        "first_year": trend.first_year,
+        "last_year": trend.last_year,
+        "drift_per_decade": trend.slope_per_decade,
+        "drift_low_per_decade": low,
+        "drift_high_per_decade": high,
+        "p_value": trend.p_value,
+    }
+
+
 # --- Command line -------------------------------------------------------------------
 
 
@@ -470,12 +639,19 @@ def run_comparison(
     first, last = benchmarks.comparison.trend_period
 
     published = [c.as_record() for c in compare_published(benchmarks.published, own, index)]
-    monthly_rows, trend_rows = [], []
+    monthly_rows, trend_rows, drift_rows = [], [], []
     for month in benchmarks.comparison.months:
         series = compare_monthly_series(own, reference_monthly, month)
         monthly_rows += _dataset_rows(series, month=month)
         trend_rows += [{"month": month, **row} for row in compare_trends(series, first, last)]
+        drift_rows.append(difference_drift(series, first, last))
     minima = compare_annual_minima(own, reference_daily, index.minimum_window_days)
+    by_month = discrepancy_by_month(own, reference_monthly)
+    by_month_rows = [
+        {"month": int(month), **{str(n): by_month[n].values[i].item() for n in by_month.data_vars}}
+        for i, month in enumerate(by_month["month"].values)
+    ]
+    steps = transition_steps(own, reference_monthly)
 
     written = [
         _write_rows(published, output / "comparison.csv"),
@@ -485,7 +661,11 @@ def run_comparison(
             _dataset_rows(minima, window_days=index.minimum_window_days),
             output / "nsidc_minima_comparison.csv",
         ),
+        _write_rows(by_month_rows, output / "nsidc_discrepancy_by_month.csv"),
+        _write_rows(drift_rows, output / "nsidc_discrepancy_drift.csv"),
     ]
+    if steps:
+        written.append(_write_rows(steps, output / "nsidc_discrepancy_steps.csv"))
     record = {
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "own_results": daily_path.as_posix(),

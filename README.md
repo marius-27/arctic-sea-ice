@@ -11,9 +11,9 @@ and regional differences between Arctic basins. The planned pipeline is:
 data discovery → ingestion → quality control → indicators → statistics → maps → report
 ```
 
-> **Status:** implementation plan. No results have been computed yet. Any number in this
-> repository that is not produced by the pipeline is a published reference value and is
-> attributed to its source.
+The [research report](reports/results.md) presents the March and September trends for
+1979–2024, regional results, and the comparison with the NSIDC Sea Ice Index.
+The [methods](reports/methods.md) document coverage, limitations and reproduction.
 
 ## Documentation
 

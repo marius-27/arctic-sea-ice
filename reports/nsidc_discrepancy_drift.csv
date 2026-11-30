@@ -1,0 +1,3 @@
+month,first_year,last_year,drift_per_decade,drift_low_per_decade,drift_high_per_decade,p_value
+3,1979,2024,0.0247519,0.0140851,0.0354187,2.78348e-05
+9,1979,2024,0.0384612,0.0182687,0.0586537,0.000392042

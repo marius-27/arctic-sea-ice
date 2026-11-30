@@ -1,0 +1,76 @@
+{
+  "generated_at": "2026-11-30T13:01:35+00:00",
+  "software": {
+    "arctic-sea-ice": "0.1.0"
+  },
+  "product_doi": "10.48670/moi-00136",
+  "sources": [
+    {
+      "series": "cdr",
+      "dataset_id": "OSISAF-GLO-SEAICE_CONC_TIMESERIES-NH-LA-OBS",
+      "version": "202003",
+      "part": "default",
+      "variables": [
+        "ice_conc",
+        "status_flag"
+      ],
+      "period": [
+        "1979-01-01",
+        "2020-12-31"
+      ],
+      "months": 504,
+      "first_month": "1979-01",
+      "last_month": "2020-12",
+      "downloaded_from": "2026-11-25T14:52:36+00:00",
+      "downloaded_to": "2026-11-30T11:34:20+00:00",
+      "copernicusmarine_versions": [
+        "2.5.2"
+      ]
+    },
+    {
+      "series": "icdr",
+      "dataset_id": "OSISAF-GLO-SEAICE_CONC_CONT_TIMESERIES-NH-LA-OBS",
+      "version": "202003",
+      "part": "default",
+      "variables": [
+        "ice_conc",
+        "status_flag"
+      ],
+      "period": [
+        "2021-01-01",
+        "2025-09-29"
+      ],
+      "months": 57,
+      "first_month": "2021-01",
+      "last_month": "2025-09",
+      "downloaded_from": "2026-11-30T11:34:24+00:00",
+      "downloaded_to": "2026-11-30T11:37:49+00:00",
+      "copernicusmarine_versions": [
+        "2.5.2"
+      ]
+    }
+  ],
+  "parameters": {
+    "extent_threshold": 0.15,
+    "area_minimum_concentration": 0.0,
+    "minimum_month_coverage": 0.25,
+    "baseline": [
+      1991,
+      2020
+    ],
+    "annual_minimum_windows": [
+      1,
+      5
+    ],
+    "units": "1e6 km2"
+  },
+  "configuration_sha256": {
+    "configs/analysis.yaml": "20a4ae31349472a669f4c3cec9da979c04110c03982d847afd2ecafdca9585ba",
+    "configs/ingest.yaml": "958b45dc05b273de173679de0ef05336f1218958faa9cc50012ada3e79daffe3",
+    "configs/regions.geojson": "44c5b24ee823c2cf243115b673c0f83707694d81afc0ebef31267d601ba5ba91"
+  },
+  "credits": [
+    "Generated using E.U. Copernicus Marine Service Information; https://doi.org/10.48670/moi-00136",
+    "Copyright EUMETSAT"
+  ]
+}

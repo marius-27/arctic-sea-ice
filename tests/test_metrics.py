@@ -270,3 +270,73 @@ def test_day_without_data_is_missing_not_ice_free() -> None:
     # Not an extent of 0, nor the whole domain counted as missing ocean.
     for name in daily.data_vars:
         assert np.isnan(daily[name].values[1]), name
+
+
+# --- Regions ------------------------------------------------------------------------
+
+
+def _labels(names=("a", "b"), values=(("a", "a", "b"), ("b", "b", "a"))) -> xr.DataArray:
+    return xr.DataArray(
+        np.asarray(values),
+        coords={"latitude": LATITUDE, "longitude": LONGITUDE},
+        dims=("latitude", "longitude"),
+        attrs={"regions": list(names)},
+    )
+
+
+def test_extent_per_region(normalized: xr.Dataset) -> None:
+    extent = daily_extent(normalized, _area(), regions=_labels())
+
+    assert extent.dims == ("time", "region")
+    assert extent["region"].values.tolist() == ["a", "b"]
+    # Day 1: a = 15 % (1) + 50 % (6), b = 100 % (4). Day 2: a = 2 + 6, b = 5.
+    assert extent.values.ravel().tolist() == pytest.approx([7.0, 4.0, 8.0, 5.0])
+
+
+def test_regions_sum_to_the_total(normalized: xr.Dataset) -> None:
+    total = daily_indicators(normalized, _area())
+    regional = daily_indicators(normalized, _area(), regions=_labels())
+
+    for name in total.data_vars:
+        assert regional[name].dims == ("time", "region"), name
+        assert regional[name].sum("region").values.tolist() == pytest.approx(
+            total[name].values.tolist()
+        ), name
+
+
+def test_region_without_cells_is_zero(normalized: xr.Dataset) -> None:
+    area = daily_area(normalized, _area(), regions=_labels(names=("a", "b", "c")))
+
+    assert area.sel(region="c").values.tolist() == [0.0, 0.0]
+
+
+def test_cells_of_an_unlisted_region_are_rejected(normalized: xr.Dataset) -> None:
+    with pytest.raises(MetricsError, match="missing from the region list"):
+        daily_extent(normalized, _area(), regions=_labels(names=("a",)))
+
+
+def test_regions_on_another_grid_are_rejected(normalized: xr.Dataset) -> None:
+    shifted = _labels().assign_coords(longitude=[0.0, 10.0, 20.1])
+
+    with pytest.raises(MetricsError, match="different grids"):
+        daily_coverage(normalized, _area(), regions=shifted)
+
+
+def test_region_order_defaults_to_sorted_labels(normalized: xr.Dataset) -> None:
+    labels = _labels(values=(("b", "b", "a"), ("a", "a", "b")))
+    del labels.attrs["regions"]
+
+    extent = daily_extent(normalized, _area(), regions=labels)
+
+    assert extent["region"].values.tolist() == ["a", "b"]
+
+
+def test_unobserved_day_is_missing_in_every_region() -> None:
+    conc = np.asarray(CONC, dtype=float)
+    flags = np.asarray(FLAGS, dtype=np.float32)
+    conc[1], flags[1] = NAN, NAN
+
+    daily = daily_indicators(normalize(_dataset(conc, flags)), _area(), regions=_labels())
+
+    assert bool(daily["extent"].isel(time=1).isnull().all())
+    assert bool(daily["extent"].isel(time=0).notnull().all())

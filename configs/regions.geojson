@@ -1,0 +1,133 @@
+{
+  "type": "FeatureCollection",
+  "name": "arctic_sea_ice_regions",
+  "description": "Sea ice regions after Parkinson and Cavalieri (2008, J. Geophys. Res. 113, C07003), drawn by hand as longitude/latitude polygons; a Baltic Sea region is added. Borders are approximate and run over land where possible. A cell belongs to the first region, by priority, whose polygon contains its centre; ocean cells in no region are 'other'. Coordinates: [longitude, latitude] in degrees, WGS 84.",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "hudson_bay", "title": "Hudson Bay", "priority": 1},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-96.0, 50.0], [-77.0, 50.0], [-77.0, 57.5], [-64.5, 57.5], [-64.5, 62.0],
+          [-73.0, 64.5], [-72.0, 70.5], [-82.0, 70.5], [-82.0, 67.3], [-96.0, 67.3],
+          [-96.0, 50.0]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "canadian_archipelago", "title": "Canadian Archipelago", "priority": 2},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-125.0, 68.0], [-125.0, 74.8], [-121.0, 77.0], [-115.0, 78.3], [-105.0, 79.2],
+          [-98.0, 80.2], [-92.0, 81.4], [-80.0, 83.2], [-80.0, 72.5], [-82.0, 70.5],
+          [-82.0, 67.3], [-96.0, 67.3], [-96.0, 66.5], [-118.0, 66.5], [-125.0, 68.0]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "gulf_of_st_lawrence", "title": "Gulf of St. Lawrence", "priority": 3},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-72.0, 45.8], [-64.0, 45.8], [-61.0, 45.6], [-60.4, 46.9], [-59.3, 47.6],
+          [-56.0, 49.0], [-57.5, 51.5], [-66.0, 51.0], [-72.0, 49.0], [-72.0, 45.8]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "baffin_labrador", "title": "Baffin Bay and Labrador Sea", "priority": 4},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-45.0, 46.5], [-45.0, 59.5], [-44.0, 61.0], [-45.0, 66.0], [-50.0, 75.0],
+          [-58.0, 80.0], [-58.0, 82.0], [-64.0, 82.4], [-80.0, 83.2], [-80.0, 72.5],
+          [-73.0, 64.5], [-64.5, 62.0], [-64.5, 57.5], [-63.0, 54.0], [-57.5, 51.5],
+          [-56.0, 49.0], [-53.5, 46.6], [-45.0, 46.5]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "greenland_sea", "title": "Greenland Sea", "priority": 5},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-44.0, 61.0], [-45.0, 66.0], [-40.0, 75.0], [-25.0, 81.0], [-12.0, 81.8],
+          [10.0, 80.5], [14.0, 79.0], [16.5, 76.5], [19.0, 74.5], [20.0, 70.0],
+          [5.0, 62.0], [-15.0, 63.0], [-25.0, 63.3], [-42.0, 62.0], [-44.0, 61.0]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "kara_barents", "title": "Kara and Barents Seas", "priority": 6},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [20.0, 70.0], [19.0, 74.5], [16.5, 76.5], [14.0, 79.0], [10.0, 80.5],
+          [20.0, 80.6], [35.0, 81.0], [60.0, 81.8], [95.0, 81.2], [100.0, 80.0],
+          [105.0, 77.6], [105.0, 72.0], [90.0, 70.0], [75.0, 66.0], [60.0, 66.0],
+          [40.0, 64.0], [20.0, 70.0]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "baltic_sea", "title": "Baltic Sea", "priority": 7},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [9.5, 53.5], [31.0, 53.5], [31.0, 66.5], [15.0, 66.5], [15.0, 59.0],
+          [11.5, 59.0], [10.5, 57.7], [9.5, 57.0], [9.5, 53.5]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "bering_sea", "title": "Bering Sea", "priority": 8},
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [[
+            [-180.0, 51.5], [-170.0, 52.5], [-163.0, 54.8], [-159.0, 56.6], [-156.5, 57.7],
+            [-155.0, 59.0], [-162.0, 66.0], [-168.0, 65.6], [-169.7, 66.1], [-175.0, 66.3],
+            [-180.0, 66.5], [-180.0, 51.5]
+          ]],
+          [[
+            [180.0, 51.5], [180.0, 66.5], [175.0, 66.2], [170.0, 64.5], [166.0, 62.0],
+            [162.0, 59.0], [160.0, 56.5], [163.4, 56.2], [166.0, 55.0], [172.0, 53.0],
+            [180.0, 51.5]
+          ]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "okhotsk_japan", "title": "Seas of Okhotsk and Japan", "priority": 9},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [127.0, 40.0], [140.0, 40.0], [140.8, 42.5], [143.0, 43.5], [145.5, 43.3],
+          [156.5, 51.0], [157.0, 55.0], [158.0, 57.5], [162.0, 59.0], [166.0, 62.0],
+          [166.0, 63.5], [140.0, 63.0], [134.0, 55.0], [138.0, 52.0], [135.0, 47.0],
+          [130.5, 43.0], [127.0, 40.0]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "arctic_ocean", "title": "Arctic Ocean", "priority": 10},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-180.0, 65.5], [180.0, 65.5], [180.0, 90.0], [-180.0, 90.0], [-180.0, 65.5]
+        ]]
+      }
+    }
+  ]
+}

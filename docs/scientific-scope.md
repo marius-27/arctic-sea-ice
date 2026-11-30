@@ -72,8 +72,14 @@ before any download.
   as the catalogue extends the record.
 - **Optional period:** a separate 2002–2026 series from the AMSR/ICDR family.
   Heterogeneous products are not merged without evaluation.
-- **Domain:** the maritime Northern Hemisphere defined by the product grid, excluding
-  land and invalid cells.
+- **Domain:** the maritime Northern Hemisphere north of 40 °N, the southern edge of the
+  interim record, excluding land, lakes and invalid cells.
+- **Regions:** the sectors of Parkinson and Cavalieri (2008) — Arctic Ocean, Kara and
+  Barents Seas, Greenland Sea, Baffin Bay and Labrador Sea, Gulf of St. Lawrence, Hudson
+  Bay, Canadian Archipelago, Bering Sea, Seas of Okhotsk and Japan — plus the Baltic
+  Sea, drawn as longitude/latitude polygons in `configs/regions.geojson`. The rest of
+  the domain is "other"; the regions add up to the total. The borders are approximate,
+  so regional comparisons with other producers are approximate too.
 
 ## 4. Methodology
 
@@ -85,8 +91,10 @@ before any download.
    ocean mask and the real cell areas.
 4. **Indicators.** Daily extent and area; monthly means computed from the daily
    indicators; annual minima from the daily series.
-5. **Climatology.** Monthly mean and standard deviation for the 1991–2020 baseline.
-   Anomaly = observed value − baseline mean for the same month.
+5. **Climatology.** Monthly mean and standard deviation for the 1991–2020 baseline,
+   per region; a calendar month needs values in at least 24 of the 30 years.
+   Anomaly = observed value − baseline mean for the same month, also given as a
+   percentage of that mean.
 6. **Statistical inference.** OLS trend with confidence intervals, Theil–Sen
    estimator, Mann–Kendall test with treatment of autocorrelation. Comparison intervals
    are fixed in advance, not chosen after seeing the results.

@@ -1,0 +1,28 @@
+{
+  "generated_at": "2026-11-30T13:45:20+00:00",
+  "own_results": "data/processed/daily_indicators.nc",
+  "reference": {
+    "dataset": "Sea Ice Index, Version 4 (G02135)",
+    "doi": "10.7265/a98x-0f50",
+    "citation": "Fetterer, F., Knowles, K., Meier, W. N., Savoie, M., Windnagel, A. K. & Stafford, T. (2025). Sea Ice Index. (G02135, Version 4). [Data Set]. Boulder, Colorado USA. National Snow and Ice Data Center. https://doi.org/10.7265/a98x-0f50",
+    "files": 13,
+    "accessed_from": "2026-11-30T13:28:16+00:00",
+    "accessed_to": "2026-11-30T13:28:29+00:00"
+  },
+  "comparison": {
+    "months": [
+      3,
+      9
+    ],
+    "trend_period": [
+      1979,
+      2024
+    ],
+    "minimum_window_days": 5
+  },
+  "credits": [
+    "Generated using E.U. Copernicus Marine Service Information; https://doi.org/10.48670/moi-00136",
+    "Copyright EUMETSAT",
+    "NSIDC Sea Ice Index: Fetterer, F., Knowles, K., Meier, W. N., Savoie, M., Windnagel, A. K. & Stafford, T. (2025). Sea Ice Index. (G02135, Version 4). [Data Set]. Boulder, Colorado USA. National Snow and Ice Data Center. https://doi.org/10.7265/a98x-0f50"
+  ]
+}

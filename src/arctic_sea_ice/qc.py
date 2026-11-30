@@ -17,6 +17,13 @@ Rules (research plan, section 4; checked on downloaded OSI SAF files, 2026-11-25
   counted, never turned into zero (no-data is not open water). Zero concentration set
   by the producer's filters (open water, climatological maximum) is a real zero.
 * Values estimated by spatial or temporal interpolation are kept and marked.
+* Cells flagged ``max_ice_climo`` (bit 128) lie where ice is climatologically impossible
+  in that month. A missing value there cannot hide ice, so gaps are also reported for
+  the rest of the ocean ("ice possible"), where they can bias the indicators.
+* A day without any valid concentration in the domain is **not observed**: the file
+  has the time step but only fill values, flags included (found in the interim record:
+  2024-09-12..17 and 2025-09-25..28). Such a day is a missing day, never a day without
+  ice; ``observed`` marks it.
 """
 
 from __future__ import annotations
@@ -101,6 +108,11 @@ def normalize(
         True for ocean cells without a valid concentration.
     ``interpolated``
         True for ocean cells whose value was estimated by interpolation.
+    ``ice_possible``
+        True for ocean cells not flagged ``max_ice_climo``: ice may occur there, so a
+        missing value may hide ice. Without flags, every ocean cell.
+    ``observed``
+        Per day: True when at least one cell of the domain has a valid concentration.
     """
     if "latitude" not in ds.coords:
         raise QCError("A 'latitude' coordinate is needed to apply the study domain")
@@ -114,9 +126,11 @@ def normalize(
         flag_values = ds[flags].fillna(0).astype("int32")
         excluded = _has_flag(flag_values, NOT_OCEAN)
         interpolated = _has_flag(flag_values, INTERPOLATED)
+        ice_impossible = _has_flag(flag_values, StatusFlag.MAX_ICE_CLIMO)
     else:
         excluded = xr.zeros_like(sic, dtype=bool)
         interpolated = xr.zeros_like(sic, dtype=bool)
+        ice_impossible = xr.zeros_like(sic, dtype=bool)
 
     in_domain = ds["latitude"] >= minimum_latitude - LATITUDE_TOLERANCE
     ocean = (in_domain & ~excluded).broadcast_like(sic)
@@ -137,6 +151,8 @@ def normalize(
             "ocean": ocean,
             "missing": missing,
             "interpolated": ocean & sic.notnull() & interpolated,
+            "ice_possible": ocean & ~ice_impossible,
+            "observed": sic.notnull().any([d for d in sic.dims if d != "time"]),
         },
         attrs={"minimum_latitude": minimum_latitude},
     )

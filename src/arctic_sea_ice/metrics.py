@@ -146,8 +146,12 @@ def _total(
         total = weighted.sum(spatial) / KM2_PER_UNIT
     else:
         names = [str(label) for label in regions.attrs["regions"]]
-        values = weighted.transpose("time", *spatial).values.reshape(weighted.sizes["time"], -1)
         labels = regions.transpose(*spatial).values.reshape(-1)
+        # Explicit shape: a month without any day (e.g. April 1986) has 0 rows, from
+        # which reshape cannot infer the number of cells.
+        values = weighted.transpose("time", *spatial).values.reshape(
+            weighted.sizes["time"], labels.size
+        )
         # One pass over the data: a (cell x region) membership matrix.
         membership = (labels[:, None] == np.asarray(names)[None, :]).astype(np.float64)
         total = xr.DataArray(

@@ -11,13 +11,21 @@ never computed over a gap filled with zeros. Slopes are returned per year and pe
 decade, in the units of the series, and optionally as a percentage of a reference mean
 (NSIDC reports % per decade relative to its 1981-2010 average).
 
-Statistical significance describes the fit of a straight line to the series; it is not
+* **OLS**: least squares slope; Student t interval with n - 2 degrees of freedom.
+* **Theil-Sen**: the median of the slopes between all pairs of years, robust to outliers
+  (e.g. 2012); its interval is the one of Sen (1968), from the Mann-Kendall variance, as
+  computed by ``scipy.stats.theilslopes``. Its p-value is that of the Mann-Kendall test.
+* **Mann-Kendall**: a rank test for a monotonic trend. S counts rising minus falling
+  pairs; its variance allows for ties; Z includes the continuity correction.
+
+Statistical significance describes the fit of a trend to the series; it is not
 evidence of a cause (acceptance criterion E).
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from statistics import NormalDist
 from typing import Any
 
 import numpy as np
@@ -158,6 +166,72 @@ def ols_trend(
         p_value=p_value,
         intercept=intercept,
         n_years=n,
+        first_year=int(years[0]),
+        last_year=int(years[-1]),
+        missing_years=missing,
+        units=series.attrs.get("units"),
+    )
+
+
+@dataclass(frozen=True)
+class MannKendall:
+    """Mann-Kendall test of a monotonic trend."""
+
+    s: int
+    variance: float
+    z: float
+    p_value: float
+    tau: float
+    n_years: int
+
+
+def _mann_kendall(values: np.ndarray) -> MannKendall:
+    n = values.size
+    differences = values[None, :] - values[:, None]
+    s = int(np.sign(differences[np.triu_indices(n, k=1)]).sum())
+    _, ties = np.unique(values, return_counts=True)
+    variance = float((n * (n - 1) * (2 * n + 5) - np.sum(ties * (ties - 1) * (2 * ties + 5))) / 18)
+    # Continuity correction: S moves towards zero by one before standardising.
+    z = 0.0 if s == 0 or variance == 0 else (s - np.sign(s)) / np.sqrt(variance)
+    p_value = 2 * (1 - NormalDist().cdf(abs(z)))
+    return MannKendall(
+        s=s,
+        variance=variance,
+        z=float(z),
+        p_value=float(p_value),
+        tau=s / (n * (n - 1) / 2),
+        n_years=n,
+    )
+
+
+def mann_kendall(
+    series: xr.DataArray, *, start: int | None = None, end: int | None = None
+) -> MannKendall:
+    """Mann-Kendall test over the years of the period that have a value."""
+    _, values, _ = _prepare(series, start, end)
+    return _mann_kendall(values)
+
+
+def theil_sen_trend(
+    series: xr.DataArray,
+    *,
+    start: int | None = None,
+    end: int | None = None,
+    confidence: float = CONFIDENCE,
+) -> Trend:
+    """Theil-Sen slope with the Sen (1968) interval and the Mann-Kendall p-value."""
+    _check_confidence(confidence)
+    years, values, missing = _prepare(series, start, end)
+    fit = stats.theilslopes(values, years, alpha=confidence)
+    return Trend(
+        method="theil_sen",
+        slope=float(fit.slope),
+        low=float(fit.low_slope),
+        high=float(fit.high_slope),
+        confidence=confidence,
+        p_value=_mann_kendall(values).p_value,
+        intercept=float(fit.intercept),
+        n_years=years.size,
         first_year=int(years[0]),
         last_year=int(years[-1]),
         missing_years=missing,

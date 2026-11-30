@@ -33,8 +33,8 @@ contradict them.
 | Sea ice concentration (SIC) | Fraction of a grid cell covered by ice, in `[0, 1]` (some products store `0–100 %`; this is normalised during QC). |
 | Sea ice **extent** | Total area of all valid ocean cells with SIC ≥ 15 %: `E(t) = Σ Aᵢ · 1(Cᵢ ≥ 0.15)`. |
 | Sea ice **area** | Ice-covered area weighted by concentration: `A_ice(t) = Σ Aᵢ · Cᵢ`. |
-| Daily minimum | The lowest value of the **daily** extent series in a year. |
-| Monthly mean | The mean of the daily values within a calendar month. |
+| Daily minimum | The lowest value of the **daily** extent series in a year, with its date. Optionally from a trailing 5-day mean, as in the NSIDC Sea Ice Index. |
+| Monthly mean | The mean of the daily values within a calendar month. Left empty when fewer than 25 % of the days have data or one half of the month has none. |
 
 `Aᵢ` is the real area of grid cell `i` (from the product's projected grid) and `Cᵢ` its
 concentration.
@@ -43,7 +43,9 @@ Extent and area are different quantities and are reported separately. A daily
 minimum must never be compared with a monthly mean.
 
 Missing observations are **not** treated as "no ice". Fill values, flags, land and invalid
-cells are masked before any indicator is computed.
+cells are masked before any indicator is computed. A day whose file holds only fill
+values is a missing day, not a day with zero extent. The area of ocean cells without
+a value is reported next to each daily indicator, in total and where ice is possible.
 
 ## 3. Data products
 

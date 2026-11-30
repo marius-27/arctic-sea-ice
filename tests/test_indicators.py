@@ -280,3 +280,15 @@ def test_no_jump_at_the_transition_between_records() -> None:
     assert float(first_icdr["missing_area_ice_possible"]) == pytest.approx(
         float(last_cdr["missing_area_ice_possible"]), rel=0.05
     )
+
+
+@pytest.mark.data
+def test_2024_minimum_next_to_the_gap_is_flagged() -> None:
+    # The lowest day before the fill values of 2024-09-12..17 may not be the minimum.
+    daily = _daily((ICDR, 2024, 8), (ICDR, 2024, 9), (ICDR, 2024, 10))
+
+    minima = annual_minima(daily["extent"])
+
+    assert minima["date"].dt.strftime("%Y-%m-%d").values.tolist() == ["2024-09-11"]
+    assert minima["next_to_gap"].values.tolist() == [True]
+    assert minima["bounded"].values.tolist() == [False]

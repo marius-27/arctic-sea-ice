@@ -4,8 +4,9 @@ Usage::
 
     uv run python -m arctic_sea_ice.figures
 
-reads ``configs/figures.yaml`` (months, trend period, map settings) and
-``configs/ingest.yaml`` (where the downloaded months are) and writes PNG figures to the
+reads ``configs/figures.yaml`` (months, trend period, map settings),
+``configs/ingest.yaml`` (where the downloaded months are) and the pipeline's
+``monthly_indicators.csv`` (located via ``configs/analysis.yaml``). It writes PNG figures to the
 output directory (``data/processed/figures``, ignored by Git). The per-cell monthly
 means behind the maps are cached there as ``concentration_MM.nc``; delete them to
 recompute. Every figure states its units, has a legend and carries its provenance:
@@ -16,9 +17,11 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import csv
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -28,7 +31,13 @@ from tqdm import tqdm
 
 from arctic_sea_ice.ingest import DEFAULT_CONFIG_PATH, load_ingest_config, open_chunk
 from arctic_sea_ice.maps import concentration_stack, concentration_trend, plot_trend_map
-from arctic_sea_ice.pipeline import CREDITS, series_paths
+from arctic_sea_ice.pipeline import (
+    CREDITS,
+    DEFAULT_ANALYSIS_PATH,
+    load_analysis_config,
+    series_paths,
+)
+from arctic_sea_ice.trends import ols_trend
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +163,64 @@ def trend_maps(config: FiguresConfig, ingest_path: Path = DEFAULT_CONFIG_PATH) -
     return written
 
 
+def seasonal_charts(
+    config: FiguresConfig, monthly_csv: Path, ingest_path: Path = DEFAULT_CONFIG_PATH
+) -> list[Path]:
+    """Plot the monthly pan-Arctic extent and area over the core period."""
+    metrics = {"extent": "Sea ice extent (15% threshold)", "area": "Sea ice area"}
+    first, last = config.trend_period
+    years = list(range(first, last + 1))
+    if not monthly_csv.is_file():
+        raise FigureError(f"{monthly_csv} is missing. Run python -m arctic_sea_ice.pipeline first.")
+    with monthly_csv.open(encoding="utf-8", newline="") as source:
+        observations = {
+            date.fromisoformat(row["time"]): row
+            for row in csv.DictReader(source)
+            if row["region"] == "total"
+        }
+
+    sources, *credits = provenance_lines(ingest_path, ["Study domain: latitude ≥40°N."])
+    footer = "\n".join([sources.replace("; ", ";\n"), *credits])
+    config.output_directory.mkdir(parents=True, exist_ok=True)
+    written = []
+    for month in config.months:
+        figure, axes = plt.subplots(len(metrics), 1, sharex=True, figsize=(11, 7))
+        try:
+            for ax, (metric, label) in zip(axes, metrics.items(), strict=True):
+                values = [
+                    float(observations.get(date(year, month, 1), {}).get(metric) or "nan")
+                    for year in years
+                ]
+                series = xr.DataArray(values, dims="year", coords={"year": years})
+                trend = ols_trend(series)
+                low, high = trend.interval_per_decade
+                ax.plot(years, values, ".-", color="#175779", label="Monthly mean")
+                ax.plot(
+                    [first, last],
+                    [trend.intercept + trend.slope * year for year in (first, last)],
+                    "--",
+                    color="#a84023",
+                    label=(
+                        f"OLS {trend.slope_per_decade:+.2f} million km²/decade "
+                        f"(95% CI {low:+.2f} to {high:+.2f})"
+                    ),
+                )
+                ax.set_title(label, loc="left")
+                ax.set_ylabel("Million km²")
+                ax.grid(axis="y", alpha=0.25)
+                ax.legend()
+            axes[-1].set_xlabel("Year")
+            figure.suptitle(f"{calendar.month_name[month]} Arctic sea ice, {first}-{last}")
+            figure.text(0.08, 0.025, footer, fontsize=8)
+            figure.tight_layout(rect=(0.03, 0.15, 0.98, 0.95))
+            path = config.output_directory / f"seasonal_chart_{month:02d}.png"
+            figure.savefig(path, dpi=150, facecolor="#ffffff")
+            written.append(path)
+        finally:
+            plt.close(figure)
+    return written
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="python -m arctic_sea_ice.figures",
@@ -161,11 +228,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--figures", type=Path, default=DEFAULT_FIGURES_PATH)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--analysis", type=Path, default=DEFAULT_ANALYSIS_PATH)
+    parser.add_argument("--maps-only", action="store_true", help="Skip the seasonal charts.")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     try:
         config = load_figures_config(args.figures)
-        written = trend_maps(config, args.config)
+        written = []
+        if not args.maps_only:
+            output = load_analysis_config(args.analysis).output_directory
+            written.extend(seasonal_charts(config, output / "monthly_indicators.csv", args.config))
+        written.extend(trend_maps(config, args.config))
     except (FigureError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     for path in written:

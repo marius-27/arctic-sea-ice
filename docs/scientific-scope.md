@@ -126,6 +126,24 @@ The comparison with NSIDC follows these rules (research plan, section 6):
 - A different Copernicus product is **not** expected to reproduce NSIDC exactly, because
   algorithms, grids and masks differ. Differences are analysed, never adjusted away.
 
+How these rules are applied (`src/arctic_sea_ice/comparison.py`):
+
+- Each published value is matched with the own value of the same indicator, statistic,
+  trailing window, month and period. When none exists the comparison is **blocked**,
+  with the reason written next to it, and carries no own value: a year or period the
+  data do not cover (2026), a window or trend method not computed, an extent threshold
+  or area definition that differs (this project's area counts every concentration;
+  NSIDC's leaves out cells below 15 %).
+- Valid comparisons carry warnings: the product difference always, a partial month or
+  year, a minimum next to a data gap.
+- Year by year, over identical years fixed in advance (March and September, trends
+  over 1979–2024), the own series are set against the Sea Ice Index: monthly means,
+  5-day trailing annual minima and OLS and Theil–Sen trends.
+- Discrepancy diagnostics: the mean difference of each calendar month next to the own
+  coastal gaps where ice is possible (cells NSIDC counts but this record leaves
+  without a value), the drift of the yearly difference, and the step of the difference
+  at each change of source product on either side.
+
 ## 6. Acceptance criteria
 
 | ID | Criterion |

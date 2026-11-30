@@ -37,6 +37,20 @@ cd arctic-sea-ice
 uv sync            # creates .venv and installs the locked dependencies
 ```
 
+## Local dashboard
+
+After downloading the satellite data, run these commands from the repository root:
+
+```bash
+uv run python -m arctic_sea_ice.pipeline
+uv run python -m arctic_sea_ice.figures
+uv run python -m streamlit run src/arctic_sea_ice/dashboard.py
+```
+
+Choose March or September to see monthly extent and area and the corresponding
+concentration trend map for 1979–2024. Figures are read from the output directory
+in `configs/figures.yaml`.
+
 ## Development commands
 
 | Task | Command |

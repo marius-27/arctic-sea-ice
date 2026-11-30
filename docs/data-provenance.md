@@ -68,6 +68,24 @@ uv run python -m arctic_sea_ice.ingest --download
 The complete download is about 10 GB. For a small subset, limit the period, for example
 `--start 2012-09-01 --end 2012-09-30`, or the series, for example `--series icdr`.
 
+## Reproducing the results
+
+All exported tables are rebuilt from the downloaded months and the configuration
+(`configs/ingest.yaml`, `configs/analysis.yaml`, `configs/regions.geojson`) by one
+command, which never downloads anything:
+
+```bash
+uv run python -m arctic_sea_ice.pipeline
+uv run python -m arctic_sea_ice.pipeline --daily data/processed/daily_indicators.nc
+```
+
+The first form recomputes everything (about half an hour for 1979-2025); the second
+reuses the daily indicators of an earlier run and rebuilds the other tables in seconds.
+The tables are written to `data/processed/` together with `provenance.json`, which
+records the datasets and versions used, the first and last download dates of their
+months, the toolbox versions, the analysis parameters, the SHA-256 checksums of the
+three configuration files and the required credits below.
+
 ## Licences
 
 ### Copernicus Marine Service
@@ -99,5 +117,6 @@ warranty about the products and does not guarantee their continuity or availabil
 - Raw data are never committed: `data/` is ignored by Git and files over 1 MB are
   rejected by a pre-commit hook.
 - Every figure and table derived from these data carries both credits: the Copernicus
-  Marine sentence with the DOI, and "Copyright EUMETSAT".
+  Marine sentence with the DOI, and "Copyright EUMETSAT". The exported CSV tables carry
+  them in the `provenance.json` written next to them; reports and figures print them.
 - Copernicus Marine credentials are never committed.

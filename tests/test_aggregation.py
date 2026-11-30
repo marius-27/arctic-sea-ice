@@ -19,6 +19,7 @@ from arctic_sea_ice.metrics import (
     daily_indicators_from_files,
     monthly_means,
 )
+from arctic_sea_ice.regions import Region
 
 LATITUDE = [60.0, 70.0]
 LONGITUDE = [0.0, 10.0, 20.0]
@@ -352,3 +353,117 @@ def test_monthly_means_do_not_count_days_without_values() -> None:
 
     assert monthly["n_days"].values.tolist() == [6]
     assert np.isnan(monthly["extent"].values[0])
+
+
+# --- Regional series ----------------------------------------------------------------
+
+
+def _west() -> tuple[Region, ...]:
+    ring = np.array([[-1.0, 50.0], [15.0, 50.0], [15.0, 80.0], [-1.0, 80.0], [-1.0, 50.0]])
+    return (Region("west", "West", 1, (ring,)),)
+
+
+def test_regional_series_from_files_on_different_grids(tmp_path: Path) -> None:
+    december = _write_month(tmp_path / "a.nc", ["2020-12-31"], 50.0)
+    january = _write_month(tmp_path / "b.nc", ["2021-01-01"], 50.0, longitude=[0.0, 20.0])
+
+    total = daily_indicators_from_files([december, january])
+    regional = daily_indicators_from_files([december, january], regions=_west())
+
+    assert regional["region"].values.tolist() == ["west", "other"]
+    # Each file labels its own grid: 2 of 3 columns, then 1 of 2 columns are west.
+    west = regional["extent"].sel(region="west").values
+    assert west.tolist() == pytest.approx(
+        [total["extent"].values[0] * 2 / 3, total["extent"].values[1] / 2]
+    )
+    assert regional["extent"].sum("region").values.tolist() == pytest.approx(
+        total["extent"].values.tolist()
+    )
+
+
+def test_unobserved_days_are_dropped_from_regional_series(tmp_path: Path) -> None:
+    path = _write_month(tmp_path / "a.nc", ["2024-09-11", "2024-09-12"], 40.0)
+    with xr.open_dataset(path) as ds:
+        emptied = ds.load()
+    emptied["ice_conc"][1] = np.nan
+    emptied["status_flag"][1] = np.nan
+    emptied.to_netcdf(tmp_path / "b.nc", engine="h5netcdf")
+
+    daily = daily_indicators_from_files([tmp_path / "b.nc"], regions=_west())
+
+    assert _iso(daily["time"]) == ["2024-09-11"]
+
+
+def test_monthly_means_per_region() -> None:
+    days = _month_days("2012-01")
+    daily = xr.Dataset(
+        {"extent": (("time", "region"), np.tile([1.0, 3.0], (days.size, 1)), {"units": UNITS})},
+        coords={
+            "time": days.astype("datetime64[ns]") + np.timedelta64(12, "h"),
+            "region": ["a", "b"],
+        },
+    )
+
+    monthly = monthly_means(daily)
+
+    assert monthly["extent"].sel(region="b").values.tolist() == [3.0]
+    assert monthly["n_days"].values.tolist() == [31]
+
+
+# --- Minima next to gaps ------------------------------------------------------------
+
+
+def _with_dip(days: np.ndarray, day: str) -> xr.DataArray:
+    values = np.full(days.size, 15.0)
+    values[_position(days, day)] = 4.0
+    return _daily(days, values)["extent"]
+
+
+def test_minimum_just_before_a_gap_is_not_bounded() -> None:
+    # Like 2024: the minimum on 09-11, then no data until 09-18.
+    days = np.arange("2024-01-01", "2024-12-31", dtype="datetime64[D]")
+    days = days[(days < np.datetime64("2024-09-12")) | (days > np.datetime64("2024-09-17"))]
+
+    minima = annual_minima(_with_dip(days, "2024-09-11"))
+
+    assert minima["next_to_gap"].values.tolist() == [True]
+    assert minima["bounded"].values.tolist() == [False]
+
+
+def test_minimum_just_after_a_gap_is_not_bounded() -> None:
+    days = np.arange("2024-01-01", "2024-12-31", dtype="datetime64[D]")
+    days = days[(days < np.datetime64("2024-09-12")) | (days > np.datetime64("2024-09-17"))]
+
+    minima = annual_minima(_with_dip(days, "2024-09-18"))
+
+    assert minima["next_to_gap"].values.tolist() == [True]
+
+
+@pytest.mark.parametrize("missing", [[], ["1980-09-13"]])
+def test_single_missing_days_are_not_gaps(missing: list[str]) -> None:
+    # Every other day (SMMR), or one day missing in a daily record.
+    step = 2 if not missing else 1
+    days = np.arange("1980-01-01", "1981-01-01", step, dtype="datetime64[D]")
+    days = days[~np.isin(days, np.asarray(missing, dtype="datetime64[D]"))]
+
+    minima = annual_minima(_with_dip(days, "1980-09-14" if missing else "1980-09-13"))
+
+    assert minima["next_to_gap"].values.tolist() == [False]
+    assert minima["bounded"].values.tolist() == [True]
+
+
+def test_a_file_without_days_adds_nothing_to_regional_series(tmp_path: Path) -> None:
+    # April 1986 again, now with regions: an empty month must not break the sums.
+    march = _write_month(tmp_path / "a.nc", ["1986-03-28"], 50.0)
+    april = _write_month(tmp_path / "b.nc", ["1986-03-28"], 50.0)
+
+    def open_without_days(path: Path) -> xr.Dataset:
+        ds = xr.open_dataset(path)
+        return ds.isel(time=slice(0, 0)) if path == april else ds
+
+    daily = daily_indicators_from_files(
+        [march, april], open_dataset=open_without_days, regions=_west()
+    )
+
+    assert _iso(daily["time"]) == ["1986-03-28"]
+    assert daily["extent"].dims == ("time", "region")

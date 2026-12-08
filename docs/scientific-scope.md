@@ -1,8 +1,8 @@
 # Scientific scope
 
 This document summarises the scientific design of the project. The authoritative source
-is the research plan, [`Proiect_1_Arctic_Sea_Ice_Research_Plan.pdf`](Proiect_1_Arctic_Sea_Ice_Research_Plan.pdf)
-(in Romanian). Section numbers below refer to that plan.
+is the project's research plan (in Romanian, not included in the repository). Section
+numbers below refer to that plan.
 
 > **No results yet.** This document describes what will be computed and how. It contains
 > no results of this project. Published reference values (NSIDC) are listed in section 2

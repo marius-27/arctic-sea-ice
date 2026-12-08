@@ -19,7 +19,7 @@ arctic-sea-ice/
 ├── data/raw/                  downloaded monthly NetCDF files (ignored by Git)
 ├── data/processed/            tables rebuilt by the pipeline (ignored by Git)
 ├── data/external/             NSIDC Sea Ice Index copies (ignored by Git)
-├── docs/                      research plan (PDF), scientific scope, provenance, this guide
+├── docs/                      scientific scope, provenance, this guide
 ├── src/arctic_sea_ice/        the Python package: catalog.py, ingest.py, qc.py, grid.py,
 │                              metrics.py, regions.py, climatology.py, pipeline.py,
 │                              trends.py, benchmark.py, comparison.py

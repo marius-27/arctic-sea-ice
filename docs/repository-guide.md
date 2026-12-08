@@ -20,22 +20,22 @@ arctic-sea-ice/
 ├── data/processed/            tables rebuilt by the pipeline (ignored by Git)
 ├── data/external/             NSIDC Sea Ice Index copies (ignored by Git)
 ├── docs/                      scientific scope, provenance, this guide
+├── notebooks/                 results notebook (reads the versioned reports only)
+├── reports/                   research report, derived tables and figures (versioned)
 ├── src/arctic_sea_ice/        the Python package: catalog.py, ingest.py, qc.py, grid.py,
 │                              metrics.py, regions.py, climatology.py, pipeline.py,
-│                              trends.py, benchmark.py, comparison.py
+│                              trends.py, benchmark.py, comparison.py, maps.py,
+│                              figures.py, dashboard.py, report.py
 ├── tests/                     pytest test suite
 ├── .pre-commit-config.yaml    pre-commit hooks
 ├── pyproject.toml             project metadata, dependencies, tool configuration
 └── uv.lock                    exact versions of all dependencies
 ```
 
-Planned additions (research plan, section 9), created in the stage that first needs them:
-
-| Path | Contents | Stage |
-|---|---|---|
-| `notebooks/` | `01_explore.ipynb`, `02_research.ipynb` | exploration and research |
-| `reports/` | `results.md`, `methods.md`, `comparison.csv` | benchmark and final report |
-| `reports/figures/` | versioned figures (no raw data) | maps and dashboard |
+The research plan (section 9) proposed two notebooks, `01_explore.ipynb` and
+`02_research.ipynb`. They are replaced by a single results notebook,
+`notebooks/arctic_sea_ice_results.ipynb`, which reads only the versioned tables and
+figures in `reports/`.
 
 > The research plan names the package `arctic_ice`. This repository uses
 > `arctic_sea_ice`, matching the project name. The module names are unchanged.

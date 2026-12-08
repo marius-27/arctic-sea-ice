@@ -4,10 +4,10 @@ This document summarises the scientific design of the project. The authoritative
 is the project's research plan (in Romanian, not included in the repository). Section
 numbers below refer to that plan.
 
-> **No results yet.** This document describes what will be computed and how. It contains
-> no results of this project. Published reference values (NSIDC) are listed in section 2
-> of the research plan and will be imported with their provenance in the
-> `feature/benchmark-nsidc` stage.
+> This document describes the design of the analysis. The results are in the
+> [research report](../reports/results.md), with coverage, limitations and reproduction
+> in the [methods](../reports/methods.md). The published NSIDC reference values are in
+> [`configs/benchmarks.yaml`](../configs/benchmarks.yaml).
 
 ## 1. Research question and hypotheses
 

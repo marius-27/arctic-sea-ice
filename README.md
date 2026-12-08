@@ -5,7 +5,7 @@ satellite era (core period 1979–2025), built on Copernicus Marine satellite pr
 and validated against the published NSIDC Sea Ice Index.
 
 The project investigates long-term change, seasonal differences (September vs. March)
-and regional differences between Arctic basins. The planned pipeline is:
+and regional differences between Arctic basins. The pipeline is:
 
 ```text
 data discovery → ingestion → quality control → indicators → statistics → maps → report
@@ -14,6 +14,8 @@ data discovery → ingestion → quality control → indicators → statistics �
 The [research report](reports/results.md) presents the March and September trends for
 1979–2024, regional results, and the comparison with the NSIDC Sea Ice Index.
 The [methods](reports/methods.md) document coverage, limitations and reproduction.
+The [results notebook](notebooks/arctic_sea_ice_results.ipynb) walks through every
+versioned table and figure without the satellite downloads.
 
 ## Documentation
 

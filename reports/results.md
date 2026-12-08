@@ -76,6 +76,19 @@ months. [Monthly offsets](nsidc_discrepancy_by_month.csv) ·
 [Difference trends](nsidc_discrepancy_drift.csv) ·
 [Transition diagnostics](nsidc_discrepancy_steps.csv)
 
+The offsets come mainly from a fixed coastal mask. The ocean area without valid
+OSI SAF values is nearly identical every year (2.388–2.391 million km² in March,
+1979–2025), so it is not a sampling gap. Giving each gap cell the ice fraction of
+the observed cells in its region, month and year puts 1.19 million km² of extent in
+the gaps in March, 73% of the 1.63 offset, and 0.39 in September against an offset
+of 0.24. Across the twelve calendar months the estimate follows the offset with a
+correlation of 0.99. The estimate falls short in winter by 0.33–0.48 million km²
+and exceeds the offset by up to 0.15 in summer. This is consistent with coastal
+ice being more compact than the regional average in winter and melting earlier in
+summer, although the regional estimate cannot confirm it. Because the mask is fixed,
+it shifts the absolute extent but has little effect on the trends.
+[Gap attribution by month](nsidc_gap_attribution.csv)
+
 See the [methods and limitations](methods.md) and the provenance records for the
 [Copernicus run](provenance.json) and [NSIDC comparison](comparison_provenance.json).
 

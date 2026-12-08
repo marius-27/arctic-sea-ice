@@ -36,6 +36,12 @@ NSIDC Sea Ice Index v4, retrieved on 30 November 2026.
    the ICDR to the CDR display grid by nearest neighbour. Require valid monthly
    concentration in at least 80% of the core years per cell. This display procedure
    is separate from the native-grid aggregation used for extent and area.
+6. To attribute the offset to NSIDC, estimate the extent in the gap cells where ice
+   is possible. Each region's gap area takes the ice fraction of that region's
+   observed ocean area (extent over observed area) in the same month and year. Average
+   the estimate by calendar month and compare it with the mean NSIDC − OSI SAF
+   offset. The minimum and maximum missing ocean area by calendar month show whether
+   the gaps are a fixed mask or change between years.
 
 ## Limitations
 
@@ -48,7 +54,9 @@ NSIDC Sea Ice Index v4, retrieved on 30 November 2026.
   algorithms. Their time series also have different product transitions. The
   coastal coverage diagnostic bounds a possible missing contribution under a
   generous assumption that all eligible missing cells contain threshold-level ice.
-  It cannot identify how much ice was present in those cells.
+  The regional gap estimate is more realistic but assumes gap cells resemble the
+  observed cells of their region. Neither can measure how much ice was present in
+  those cells.
 - The basin boundaries are approximate. Local map trends can reflect differences
   between the climate and interim products, especially near coasts and in cells
   near saturation. Regional confidence intervals are individual intervals without

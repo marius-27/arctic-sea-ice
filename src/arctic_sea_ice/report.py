@@ -79,9 +79,63 @@ def write_trends(
         writer.writerows(rows)
 
 
+def write_gap_attribution(monthly_csv: Path, discrepancy_csv: Path, output: Path) -> None:
+    """Estimate, per calendar month, the extent hidden in the own coastal gaps and set it
+    against the mean offset to NSIDC (reference minus own), in million km².
+
+    The gaps are the ocean cells without a valid value. Each region's gap cells where ice
+    is possible are given the ice fraction (extent over observed ocean area) of the same
+    region, month and year. The estimate assumes gap cells resemble the observed cells of
+    their region; it ignores that coastal ice differs from the open sea. ``missing_area_min``
+    and ``missing_area_max`` show whether the gaps stay the same in every year (a fixed
+    mask) or change between years (sampling gaps).
+    """
+    estimates: dict[int, list[float]] = defaultdict(list)
+    missing: dict[int, list[float]] = defaultdict(list)
+    regional: dict[date, float] = defaultdict(float)
+    with monthly_csv.open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            if not row["extent"] or not row["missing_area"]:
+                continue
+            day = date.fromisoformat(row["time"])
+            if row["region"] == "total":
+                missing[day.month].append(float(row["missing_area"]))
+                continue
+            observed = float(row["ocean_area"]) - float(row["missing_area"])
+            fraction = min(float(row["extent"]) / observed, 1.0) if observed > 0 else 0.0
+            regional[day] += float(row["missing_area_ice_possible"]) * fraction
+    for day, value in regional.items():
+        estimates[day.month].append(value)
+    if not estimates:
+        raise ValueError(f"{monthly_csv} has no regional observations with coverage")
+    rows = []
+    with discrepancy_csv.open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            month = int(row["month"])
+            offset = -float(row["mean_difference"])
+            estimate = sum(estimates[month]) / len(estimates[month])
+            rows.append(
+                {
+                    "month": month,
+                    "offset": f"{offset:.6g}",
+                    "gap_ice_possible": f"{float(row['gap_ice_possible']):.6g}",
+                    "gap_extent_estimate": f"{estimate:.6g}",
+                    "explained_share": f"{estimate / offset:.6g}" if offset > 0 else "",
+                    "residual": f"{offset - estimate:.6g}",
+                    "missing_area_min": f"{min(missing[month]):.6g}",
+                    "missing_area_max": f"{max(missing[month]):.6g}",
+                }
+            )
+    with output.open("w", encoding="utf-8", newline="") as target:
+        writer = csv.DictWriter(target, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def package_report(report: Path, archive: Path, months: tuple[int, ...]) -> None:
     """Package a versioned report with the configuration and linked documentation."""
-    reports = [Path(name) for name in (*TABLES, "methods.md", "results.md", "trends.csv")]
+    derived = ("trends.csv", "nsidc_gap_attribution.csv")
+    reports = [Path(name) for name in (*TABLES, "methods.md", "results.md", *derived)]
     reports.extend(Path("figures") / name for name in figure_names(months))
     files = {Path("reports") / path: report / path for path in reports}
     files.update({path: path for path in sorted(Path("configs").iterdir()) if path.is_file()})
@@ -122,6 +176,11 @@ def main(argv: Sequence[str] | None = None) -> None:
                 raise ValueError(f"Missing {path}. Run the pipeline, comparison and figures first.")
         (args.output / "figures").mkdir(parents=True, exist_ok=True)
         write_trends(monthly, args.output / "trends.csv", figures.months, figures.trend_period)
+        write_gap_attribution(
+            monthly,
+            source / "nsidc_discrepancy_by_month.csv",
+            args.output / "nsidc_gap_attribution.csv",
+        )
         for relative, path in files.items():
             target = args.output / relative
             if path.suffix in {".csv", ".json"}:
